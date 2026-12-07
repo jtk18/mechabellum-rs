@@ -1743,6 +1743,12 @@ mod tests {
         let landing = page("/").await;
         assert!(landing.contains("How it works"));
         assert!(landing.contains("github.com/jtk18/mechabellum-rs"));
+        // Each GitHub link tells the site it was followed, for the host's statistics.
+        assert_eq!(
+            landing.matches("href=\"https://github.com/").count(),
+            landing.matches("\" ping=\"/\"").count(),
+            "every GitHub link pings"
+        );
         assert!(
             !landing.contains("/api/"),
             "the landing page calls no API yet"
