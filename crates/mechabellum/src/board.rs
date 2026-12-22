@@ -32,6 +32,8 @@ const MAX_BUILDINGS_PER_SIDE: usize = 50;
 const MAX_LIST: usize = 16;
 const MAX_TEXT: usize = 80;
 const MAX_LEVEL: u32 = 20;
+/// Highest enhancement level a code may ask for (Star Expedition's series).
+const MAX_ENHANCEMENT: u32 = 6;
 /// Farthest a unit center may be from the middle of the board, in replay units (10 per square).
 const MAX_COORD: i32 = 1000;
 
@@ -55,6 +57,45 @@ pub struct Side {
     /// Devices: Shield Generator, Sentry Missile, Missile Interceptor. Same shape as buildings;
     /// `building_id` holds the device's ID.
     pub devices: Vec<BoardBuilding>,
+    /// Research Center enhancement levels, 0 when not researched: Attack Enhancement raises
+    /// every unit's ATK, Defense Enhancement every unit's HP. Standard play has two levels of
+    /// each; Star Expedition's series runs to six.
+    pub attack: u32,
+    pub defense: u32,
+    /// The side's other specialists, enhancements aside.
+    pub specialists: Vec<BoardSpecialist>,
+}
+
+/// A specialist a side holds, by its officer ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BoardSpecialist {
+    pub id: u32,
+    /// The name as the game shows it.
+    pub name: String,
+}
+
+/// Which Research Center enhancement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Enhancement {
+    /// Attack Enhancement: +ATK for every unit.
+    Attack,
+    /// Defense Enhancement: +HP for every unit.
+    Defense,
+}
+
+/// The enhancement and level an officer ID stands for. A replay lists researched enhancements
+/// among the side's specialists: 20310 and 20311 are Attack Enhancement I and II, 20300 and
+/// 20301 Defense Enhancement I and II, and Star Expedition's I to VI are 20411 to 20416 and
+/// 20401 to 20406. Each level's ID replaces the one before.
+pub fn enhancement(id: u32) -> Option<(Enhancement, u32)> {
+    match id {
+        20310 | 20311 => Some((Enhancement::Attack, id - 20309)),
+        20300 | 20301 => Some((Enhancement::Defense, id - 20299)),
+        20411..=20416 => Some((Enhancement::Attack, id - 20410)),
+        20401..=20406 => Some((Enhancement::Defense, id - 20400)),
+        _ => None,
+    }
 }
 
 /// A building or a device: something placed that isn't a unit.
@@ -491,14 +532,102 @@ fn name_lookup(kind: NameKind) -> BTreeMap<String, (u32, String)> {
 /// Item IDs that go by each name (case and spacing ignored). Several names cover more than one
 /// item: Heavy Armor comes in two ranks, and rank 1 alone has two Haste Modules.
 fn item_ids_by_name() -> BTreeMap<String, Vec<u32>> {
+    ids_by_name(NameKind::Equipment)
+}
+
+/// IDs of one kind of thing that go by each name (case and spacing ignored), lowest first.
+fn ids_by_name(kind: NameKind) -> BTreeMap<String, Vec<u32>> {
     let names = GameNames::bundled();
     let mut map: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    for id in names.ids(NameKind::Equipment) {
-        if let (Some(name), Ok(id)) = (names.resolve(NameKind::Equipment, id), u32::try_from(id)) {
+    for id in names.ids(kind) {
+        if let (Some(name), Ok(id)) = (names.resolve(kind, id), u32::try_from(id)) {
             map.entry(normalize(name)).or_default().push(id);
         }
     }
     map
+}
+
+/// Specialists: what standard play offers (`OfficerData`), not Star Expedition's assets, which
+/// reuse many of the same names.
+fn specialist_ids_by_name() -> BTreeMap<String, Vec<u32>> {
+    let names = GameNames::bundled();
+    let mut map: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    for (id, name) in names.categories.get("OfficerData").into_iter().flatten() {
+        if let Ok(id) = u32::try_from(*id) {
+            map.entry(normalize(name)).or_default().push(id);
+        }
+    }
+    map
+}
+
+/// A specialist's name, or its ID when the game has no name for it.
+fn specialist_name(id: u32) -> String {
+    GameNames::bundled()
+        .resolve(NameKind::Officer, u64::from(id))
+        .map_or_else(|| id.to_string(), str::to_owned)
+}
+
+/// How a code writes a specialist: its name, with ` #ID` added when the name alone would be
+/// ambiguous or isn't the game's.
+fn specialist_entry(s: &BoardSpecialist) -> String {
+    // A name a value can't hold (one Star Expedition asset has quotes in it) goes by ID alone.
+    if s.name.contains(['"', ',', ';', '[', ']', '#']) {
+        return format!("#{}", s.id);
+    }
+    let unique = specialist_ids_by_name()
+        .get(&normalize(&s.name))
+        .is_some_and(|ids| ids.as_slice() == [s.id]);
+    if unique {
+        s.name.clone()
+    } else {
+        format!("{} #{}", s.name, s.id)
+    }
+}
+
+/// The officer ID a `specialists` entry means: a name, `Name #ID`, or `#ID`. A name several
+/// specialists share needs the ID; the error lists them.
+pub fn resolve_specialist(entry: &str) -> Result<u32, String> {
+    let names = GameNames::bundled();
+    let known = |id: u32| names.resolve(NameKind::Officer, u64::from(id));
+    let entry = entry.trim();
+    if let Some((name, id)) = entry.rsplit_once('#') {
+        let id: u32 = id
+            .trim()
+            .parse()
+            .map_err(|_| format!("{entry:?}: after # comes the specialist's ID"))?;
+        let actual = known(id).ok_or_else(|| format!("{entry:?}: no specialist has ID {id}"))?;
+        let name = name.trim();
+        if !name.is_empty() && normalize(name) != normalize(actual) {
+            return Err(format!(
+                "{entry:?}: specialist {id} is {actual}, not {name}"
+            ));
+        }
+        return Ok(id);
+    }
+    match specialist_ids_by_name()
+        .get(&normalize(entry))
+        .map(Vec::as_slice)
+    {
+        Some([id]) => Ok(*id),
+        // Standard play's and Star Expedition's enhancements share names; the level is the same.
+        Some([first, rest @ ..])
+            if enhancement(*first).is_some()
+                && rest
+                    .iter()
+                    .all(|id| enhancement(*id) == enhancement(*first)) =>
+        {
+            Ok(*first)
+        }
+        Some(ids) => Err(format!(
+            "{entry} is {} different specialists; add the ID: {}",
+            ids.len(),
+            ids.iter()
+                .map(|id| format!("{entry} #{id}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        None => Err(format!("unknown specialist {entry:?}")),
+    }
 }
 
 /// How a code writes an item: its name, with ` #ID` added when the name alone would be
@@ -608,6 +737,9 @@ impl Board {
                         units: Vec::new(),
                         buildings: Vec::new(),
                         devices: Vec::new(),
+                        attack: 0,
+                        defense: 0,
+                        specialists: Vec::new(),
                     };
                     if let Some(value) = tag.value {
                         s.name = Some(text_value(&p, value, tag.at)?);
@@ -624,6 +756,39 @@ impl Board {
                                     "north" | "top" => Half::North,
                                     _ => return Err(p.error(*at, "half is south or north")),
                                 })
+                            }
+                            "attack" | "defense" => {
+                                let level: u32 = number(&p, value, *at)?;
+                                if level > MAX_ENHANCEMENT {
+                                    return Err(
+                                        p.error(*at, format!("{key} is 0 to {MAX_ENHANCEMENT}"))
+                                    );
+                                }
+                                if key == "attack" {
+                                    s.attack = level;
+                                } else {
+                                    s.defense = level;
+                                }
+                            }
+                            "specialists" => {
+                                for entry in list(&p, value, *at)? {
+                                    let id =
+                                        resolve_specialist(&entry).map_err(|e| p.error(*at, e))?;
+                                    match enhancement(id) {
+                                        // "Attack Enhancement II" in the list means attack=2.
+                                        Some((Enhancement::Attack, level)) => {
+                                            s.attack = s.attack.max(level)
+                                        }
+                                        Some((Enhancement::Defense, level)) => {
+                                            s.defense = s.defense.max(level)
+                                        }
+                                        None if s.specialists.iter().any(|x| x.id == id) => {}
+                                        None => s.specialists.push(BoardSpecialist {
+                                            id,
+                                            name: specialist_name(id),
+                                        }),
+                                    }
+                                }
                             }
                             _ => return Err(p.error(*at, format!("[side] has no {key} attribute"))),
                         }
@@ -823,6 +988,25 @@ impl Board {
                         })
                         .collect()
                 };
+                // Specialists the name table doesn't know, and any past a list's limit (an old
+                // sandbox fixture holds 94; real matches hold a handful), are left out so the
+                // code reads back.
+                let (mut attack, mut defense, mut specialists) = (0, 0, Vec::new());
+                for &id in &side.specialist_ids {
+                    match enhancement(id) {
+                        Some((Enhancement::Attack, level)) => attack = attack.max(level),
+                        Some((Enhancement::Defense, level)) => defense = defense.max(level),
+                        None if specialists.len() == MAX_LIST
+                            || specialists.iter().any(|x: &BoardSpecialist| x.id == id)
+                            || GameNames::bundled()
+                                .resolve(NameKind::Officer, u64::from(id))
+                                .is_none() => {}
+                        None => specialists.push(BoardSpecialist {
+                            id,
+                            name: specialist_name(id),
+                        }),
+                    }
+                }
                 Some(Side {
                     name: Some(player.name.clone()),
                     hp: Some(side.hp),
@@ -830,6 +1014,9 @@ impl Board {
                     units,
                     buildings: placed(&side.buildings),
                     devices: placed(&side.devices),
+                    attack,
+                    defense,
+                    specialists,
                 })
             })
             .collect();
@@ -1166,6 +1353,16 @@ impl fmt::Display for Board {
             if let Some(half) = side.half {
                 write!(f, " half={}", half.name())?;
             }
+            if side.attack > 0 {
+                write!(f, " attack={}", side.attack)?;
+            }
+            if side.defense > 0 {
+                write!(f, " defense={}", side.defense)?;
+            }
+            if !side.specialists.is_empty() {
+                let list: Vec<String> = side.specialists.iter().map(specialist_entry).collect();
+                write!(f, " specialists={}", quoted(&list.join(", ")))?;
+            }
             writeln!(f, "]")?;
             for u in &side.units {
                 write!(
@@ -1370,6 +1567,124 @@ good luck"#;
         assert!(board.sides.iter().all(|s| !s.units.is_empty()));
         let code = board.to_string();
         assert_eq!(Board::parse(&code).unwrap(), board, "{code}");
+    }
+
+    #[test]
+    fn test_research_and_specialists() {
+        let code = r#"[board round=2]
+[side name="Rhino" half=north attack=1 specialists="Cost Control Specialist, Defense Enhancement II"]
+[unit=Rhino at=-7.5,3.5 level=2]
+[/side]
+[/board]"#;
+        let board = Board::parse(code).unwrap();
+        let side = &board.sides[0];
+        // An enhancement named among the specialists sets its level.
+        assert_eq!((side.attack, side.defense), (1, 2));
+        let cost_control = BoardSpecialist {
+            id: 20034,
+            name: "Cost Control Specialist".into(),
+        };
+        assert_eq!(side.specialists, vec![cost_control]);
+        let printed = board.to_string();
+        assert!(
+            printed.contains(r#"attack=1 defense=2 specialists="Cost Control Specialist""#),
+            "{printed}"
+        );
+        assert_eq!(Board::parse(&printed).unwrap(), board);
+
+        assert_eq!(resolve_specialist("#20034"), Ok(20034));
+        assert_eq!(
+            resolve_specialist("cost control specialist #20034"),
+            Ok(20034)
+        );
+        assert!(resolve_specialist("Fortified Specialist #20034").is_err());
+        assert!(resolve_specialist("Not A Specialist").is_err());
+        // Standard play's and Star Expedition's enhancements share names; the standard one wins.
+        assert_eq!(resolve_specialist("Attack Enhancement II"), Ok(20311));
+        // Other shared names need the ID.
+        let shared = resolve_specialist("Mass-Produced Heavy Armor").unwrap_err();
+        assert!(shared.contains("add the ID"), "{shared}");
+        assert!(Board::parse("[board][side attack=7][/side][/board]").is_err());
+        assert!(Board::parse(r#"[board][side specialists="Nobody"][/side][/board]"#).is_err());
+    }
+
+    /// A side from a replay keeps only specialists the name table knows, and no more than a
+    /// list holds, so its code always reads back.
+    #[test]
+    fn test_replay_specialists_fit_a_code() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join("battle_record_2340.xml");
+        let mut record = crate::BattleRecord::new_from_file(path, false).unwrap();
+        let known: Vec<String> = GameNames::bundled().categories["OfficerData"]
+            .keys()
+            .filter(|id| enhancement(**id as u32).is_none())
+            .take(MAX_LIST + 4)
+            .map(u64::to_string)
+            .collect();
+        for round in &mut record.player_records.player_record[0]
+            .player_round_records
+            .player_round_record
+        {
+            let officers = &mut round.player_data.officers.int;
+            officers.push("99999999".into());
+            officers.extend(known.iter().cloned());
+        }
+        let detail = record.match_detail();
+        let board = Board::from_round(&detail, detail.rounds.len() - 1).unwrap();
+        let side = &board.sides[0];
+        assert_eq!(side.specialists.len(), MAX_LIST);
+        assert!(side.specialists.iter().all(|s| s.id != 99_999_999));
+        assert_eq!(Board::parse(&board.to_string()).unwrap(), board);
+    }
+
+    /// Every round of the replay fixtures prints and reads back the same research levels and
+    /// specialists, and the levels are the ones the replay's officers list. (Units aren't
+    /// compared: the oldest fixture's legacy unit names don't all read back the same.)
+    #[test]
+    fn test_replay_specialists_round_trip() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        let mut levels_seen = 0;
+        for name in [
+            "battle_record.xml",
+            "battle_record2.xml",
+            "battle_record_2324.xml",
+            "battle_record_2340.xml",
+            "4player_brawl.xml",
+            "4player_brawl2.xml",
+        ] {
+            let record = crate::BattleRecord::new_from_file(fixtures.join(name), false).unwrap();
+            let detail = record.match_detail();
+            for index in 0..detail.rounds.len() {
+                let Some(board) = Board::from_round(&detail, index) else {
+                    continue;
+                };
+                let code = board.to_string();
+                let research = |b: &Board| -> Vec<(u32, u32, Vec<BoardSpecialist>)> {
+                    b.sides
+                        .iter()
+                        .map(|s| (s.attack, s.defense, s.specialists.clone()))
+                        .collect()
+                };
+                let again = Board::parse(&code).unwrap();
+                assert_eq!(research(&again), research(&board), "{name} round {index}");
+                let round = &detail.rounds[index];
+                for (side, layout) in board.sides.iter().zip(round.sides.iter().flatten()) {
+                    let level =
+                        |id: u32, at: u32| u32::from(layout.specialist_ids.contains(&id)) * at;
+                    let attack = level(20310, 1).max(level(20311, 2));
+                    let defense = level(20300, 1).max(level(20301, 2));
+                    assert_eq!(
+                        (side.attack, side.defense),
+                        (attack, defense),
+                        "{name} round {index}"
+                    );
+                    levels_seen += usize::from(attack + defense > 0);
+                    assert!(side.specialists.iter().all(|s| enhancement(s.id).is_none()));
+                }
+            }
+        }
+        assert!(levels_seen > 0, "no fixture has an enhancement");
     }
 
     #[test]

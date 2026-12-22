@@ -148,8 +148,32 @@ pub fn differences(planned: &Board, recorded: &Board) -> Vec<String> {
         }
         placed_differences(half, &want.buildings, &got.buildings, &mut out);
         placed_differences(half, &want.devices, &got.devices, &mut out);
+        research_differences(half, want, got, &mut out);
     }
     out
+}
+
+/// Research Center enhancement levels and specialists. The replay saved after a fight lists
+/// what the side held going into the next round, so whatever was taken before the fight shows.
+fn research_differences(half: Half, want: &Side, got: &Side, out: &mut Vec<String>) {
+    for (what, w, g) in [
+        ("Attack Enhancement", want.attack, got.attack),
+        ("Defense Enhancement", want.defense, got.defense),
+    ] {
+        if w != g {
+            out.push(format!("{half:?}: {what} is level {g}, not {w}"));
+        }
+    }
+    for s in &want.specialists {
+        if !got.specialists.iter().any(|x| x.id == s.id) {
+            out.push(format!("{half:?}: missing specialist {}", s.name));
+        }
+    }
+    for s in &got.specialists {
+        if !want.specialists.iter().any(|x| x.id == s.id) {
+            out.push(format!("{half:?}: extra specialist {}", s.name));
+        }
+    }
 }
 
 /// Buildings or devices: each planned one is matched with the nearest recorded one with the
@@ -232,6 +256,40 @@ mod tests {
         assert!(d.iter().any(|l| l.contains("missing Fang")), "{d:?}");
         assert!(d.iter().any(|l| l.contains("extra Hound")), "{d:?}");
         assert!(d.iter().any(|l| l.contains("not rotated")), "{d:?}");
+    }
+
+    #[test]
+    fn test_research_and_specialist_differences() {
+        let planned = Board::parse(
+            r#"[board][side half=south][unit=Sabertooth at=-7.5,-3.5][/side][side half=north attack=1 specialists="Cost Control Specialist"][unit=Rhino at=-7.5,10.5][/side][/board]"#,
+        )
+        .unwrap();
+        assert!(differences(&planned, &planned).is_empty());
+        let got = Board::parse(
+            r#"[board][side half=south defense=1][unit=Sabertooth at=-7.5,-3.5][/side][side half=north specialists="Fortified Specialist"][unit=Rhino at=-7.5,10.5][/side][/board]"#,
+        )
+        .unwrap();
+        let d = differences(&planned, &got);
+        assert!(
+            d.iter()
+                .any(|l| l == "South: Defense Enhancement is level 1, not 0"),
+            "{d:?}"
+        );
+        assert!(
+            d.iter()
+                .any(|l| l == "North: Attack Enhancement is level 0, not 1"),
+            "{d:?}"
+        );
+        assert!(
+            d.iter()
+                .any(|l| l.contains("missing specialist Cost Control")),
+            "{d:?}"
+        );
+        assert!(
+            d.iter().any(|l| l.contains("extra specialist Fortified")),
+            "{d:?}"
+        );
+        assert_eq!(d.len(), 4, "{d:?}");
     }
 
     #[test]

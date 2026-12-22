@@ -8,3 +8,6 @@
 
 # Screenshots the scratch click helper saves in the working directory.
 /game.png
+
+# Duel sweep results (docs/duels.md): replays carry account names.
+experiments/**/results/

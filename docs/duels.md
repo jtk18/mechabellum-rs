@@ -1,0 +1,126 @@
+# Unit against unit: distance sweeps in Testing Grounds
+
+A duel test answers questions like "how far back must the Rhino start for the Sabertooth to
+win?" It sets up one board in the game's Testing Grounds, fights it, moves one side a step
+further back, fights again, and so on, then writes down who won at each distance. Each fight is
+a real fight in the game, read back from the replay the game saves.
+
+You need the game on Windows or macOS and the `grounds` tool from this repo, set up as in
+[testing-grounds.md](testing-grounds.md). A run takes over the mouse; moving the mouse stops it.
+
+## An experiment file
+
+An experiment is a text or markdown file holding a `[sweep]` line and a board code
+([board-code.md](board-code.md)). Anything else in the file is notes for people.
+
+```text
+[sweep move=north from=7 to=33 step=2 repeats=1]
+[board map="Railway Town" round=2]
+[side name="Sabertooth" half=south]
+[unit=Sabertooth at=-7.5,-3.5 level=2]
+[/side]
+[side name="Rhino" half=north]
+[unit=Rhino at=-7.5,3.5 level=2]
+[/side]
+[/board]
+```
+
+The `[sweep]` line says which side moves and which distances to fight:
+
+| Attribute | Means |
+|---|---|
+| `move` | `north` or `south`: the side that moves back. Every unit of it moves by the same amount, so a group keeps its shape. |
+| `from`, `to` | The nearest and farthest distance, in squares. |
+| `step` | Squares between distances: a whole number, since units stand on the grid. Default 1. |
+| `repeats` | Fights at each distance, 1 to 50. Default 1. `--repeats N` on the command line overrides it. |
+
+**Distance** is measured along the board, center to center, between each side's unit nearest
+the middle. In the example the Sabertooth's center is 3.5 squares south of the middle and the
+Rhino's 3.5 north, so they start 7 squares apart; both are 3 squares deep, so that leaves 4
+squares between their edges. The results give both figures. The board's own distance must be a
+whole number of squares from the sweep's distances.
+
+A distance is skipped, with the reason given, when it would put a unit outside the Testing
+Grounds deployment zone (from 2 to 31 squares from the middle, from round 2) or on top of a
+tower or another unit. Run `--plan` to see which distances fit before fighting.
+
+## What can be set
+
+Per unit, in the board code: the unit, its `level`, `techs`, `items` and where it stands.
+
+Per side: `attack` and `defense` (Attack and Defense Enhancement levels) and `specialists`,
+for instance `[side name="Rhino" half=north specialists="Cost Control Specialist"]`.
+Specialists that change attack, HP or how a unit attacks are the ones that matter here:
+
+- for every unit: Cost Control Specialist (less attack and HP, more supply), Advanced
+  Offensive Tactics, Advanced Defensive Tactics, Fortified Specialist, Advanced Targeting
+  System (more range for ranged units);
+- for one unit type, the unit's own specialists, such as Mass-Produced, Elite and Berserk
+  Rhino, or Extended Range, Mass-Produced and Improved Sabertooth.
+
+**Not yet:** `grounds` can't set research levels or specialists in Testing Grounds; finding the
+clicks for them needs the game. Until then, `grounds sweep` plans a code with them but refuses
+to fight it.
+
+## Running one
+
+```sh
+cargo build --release -p mechabellum-grounds
+target/release/grounds sweep --plan experiments/duels/sabertooth-vs-rhino.md
+target/release/grounds sweep experiments/duels/sabertooth-vs-rhino.md
+```
+
+Start the game first; `grounds` finds its way into Testing Grounds on the board's map from the
+main menu, the lobby or a round. Every 15 fights it starts a fresh session. Game 2.2.0 may have
+moved the menus `grounds` clicks through; that hasn't been checked yet (docs/TODO.md, item 26).
+
+Results go to `results/<file name>/<date>-<system>/` beside the experiment file, or `--out DIR`:
+
+- `results.csv`: one line per fight, written as soon as it's known, so a run that stops keeps
+  what it found. Columns: `distance_squares`, `gap_squares` (between edges), `repeat`, `round`
+  (the round it was fought in), `game_version`, `winner` (`south`, `north`, `draw` or
+  `unknown`), `winner_side` (the side's name), `south_hp_lost` and `north_hp_lost` (reactor HP
+  the fight cost each side), `set_up_as_asked`, `differences`, `replay`.
+- `summary.txt`: at each distance, how many fights each side won, and between which distances
+  the winner changes.
+- `replays/`: each fight's replay, so the result can be checked or re-read later.
+- `experiment.txt`: a copy of the experiment file as it was run.
+
+## Controls
+
+A result means little alone. Each sweep should come with these:
+
+1. **The set-up check.** Every fight's replay is read back and compared with the board asked
+   for: each unit's type, place, level, rotation, techs and items, the buildings and devices,
+   and each side's research levels and specialists. A fight set up differently is marked
+   `set_up_as_asked=false` with what differed, and the summary counts it apart.
+2. **Without the variable.** To show what a specialist or research level does, run the same
+   sweep without it. If the distance where the winner changes doesn't move, the variable
+   didn't matter in this duel.
+3. **Sides swapped.** Run the mirror image: the same units on the other halves, the other side
+   moving. In Testing Grounds the south half is yours and the north the Bot's, and the result
+   shouldn't depend on that. If it does, every result needs both.
+4. **Repeats.** Attack timing has a random part. A hypothesis from another project's notes,
+   not checked here: it's drawn from the round number and the team, so the same board fought in
+   the same round comes out the same. Within a session each fight is in a new round, and the
+   `round` column records it; repeat the distances near the change and see whether the winner
+   holds across rounds.
+
+## Scope
+
+A result holds for what was fought: the game version (in `game_version`), the map, the round,
+the lane, the levels, techs and items, and Testing Grounds rather than a ranked match. Say so
+when quoting one. Distances are in squares; how many meters the game's text means by a square
+hasn't been measured.
+
+## Re-running someone's experiment
+
+An experiment file is all another person needs: clone this repo, build `grounds`, set the game
+up as [testing-grounds.md](testing-grounds.md) says (16:10 picture, "Increase max camera
+height" on, and on macOS the Accessibility and Screen Recording permissions), and run the same
+file. Results are kept per system and date, so several people's runs of one experiment sit side
+by side.
+
+To share results, send `results.csv` and `summary.txt`. The replays, and the replay names in
+`results.csv`, carry your account name; share them only if you're happy to.
+`experiments/**/results/` is in `.gitignore` so a run isn't committed by accident.

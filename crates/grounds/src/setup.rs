@@ -178,6 +178,36 @@ pub fn leave_out_unplaceable(
     dropped
 }
 
+/// Research levels and specialists: setting them in Testing Grounds isn't measured yet, so
+/// they're all left out. Returns a line for each side that had any.
+pub fn leave_out_research(board: &mut Board) -> Vec<String> {
+    let mut dropped = Vec::new();
+    for (i, side) in board.sides.iter_mut().enumerate() {
+        let mut what = Vec::new();
+        if side.attack > 0 {
+            what.push(format!("Attack Enhancement {}", side.attack));
+        }
+        if side.defense > 0 {
+            what.push(format!("Defense Enhancement {}", side.defense));
+        }
+        what.extend(side.specialists.iter().map(|s| s.name.clone()));
+        if !what.is_empty() {
+            let who = side
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("side {}", i + 1));
+            dropped.push(format!(
+                "{who}'s research and specialists ({}): not set up in Testing Grounds yet",
+                what.join(", ")
+            ));
+        }
+        side.attack = 0;
+        side.defense = 0;
+        side.specialists.clear();
+    }
+    dropped
+}
+
 /// Remove techs that aren't in the side's Testing Grounds loadout (yours for the south half,
 /// the Bot's for the north). Returns a line for each unit that lost some.
 pub fn leave_out_techs(
@@ -249,6 +279,13 @@ mod driving {
         let (south, north) = projections(calibrations, board_map(&board))?;
         if options.leave_out {
             left_out.extend(leave_out_unplaceable(&mut board, &south, &north));
+            left_out.extend(leave_out_research(&mut board));
+        } else if board
+            .sides
+            .iter()
+            .any(|s| s.attack > 0 || s.defense > 0 || !s.specialists.is_empty())
+        {
+            bail!("setting research levels and specialists in Testing Grounds isn't done yet");
         }
 
         let mut game = Game::find_or_launch()?;
@@ -325,6 +362,23 @@ mod driving {
         report.line(&format!("saved {}", file.display()));
         let record = mechabellum::BattleRecord::new_from_file(&file, false)
             .map_err(|e| anyhow::anyhow!("reading {}: {e:?}", file.display()))?;
+        let (recorded, notes, differences) = check_saved(&set_up.board, &record)?;
+        report.line(&format!("recorded:\n{recorded}"));
+        Ok(Checked {
+            set_up,
+            replay: file,
+            recorded,
+            notes,
+            differences,
+        })
+    }
+
+    /// The board a saved replay recorded last, and how it compares with the board that was set
+    /// up: expected differences (notes) and real ones.
+    pub fn check_saved(
+        set_up: &Board,
+        record: &mechabellum::BattleRecord,
+    ) -> Result<(Board, Vec<String>, Vec<String>)> {
         let detail = record.match_detail();
         let last = detail
             .rounds
@@ -332,9 +386,8 @@ mod driving {
             .checked_sub(1)
             .context("the replay has no rounds")?;
         let recorded = Board::from_round(&detail, last).context("no board in the last round")?;
-        report.line(&format!("recorded:\n{recorded}"));
         // Compare with where the units were meant to go here: moved back behind the front edge.
-        let mut meant = set_up.board.clone();
+        let mut meant = set_up.clone();
         let mut notes = Vec::new();
         for side in &mut meant.sides {
             let moves = crate::behind_front(&side.units);
@@ -360,13 +413,7 @@ mod driving {
                 differences.push(d);
             }
         }
-        Ok(Checked {
-            set_up,
-            replay: file,
-            recorded,
-            notes,
-            differences,
-        })
+        Ok((recorded, notes, differences))
     }
 
     /// Switch to the side being edited, if it isn't already, and zoom all the way out.

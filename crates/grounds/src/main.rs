@@ -136,6 +136,22 @@ enum Command {
         #[arg(long)]
         fresh: bool,
     },
+    /// Fight a board again and again with one side moved back, as the file's [sweep] line asks,
+    /// and record who won at each distance (docs/duels.md)
+    Sweep {
+        /// An experiment file: board code and a [sweep ...] line
+        file: PathBuf,
+        /// List the distances and where the moving side would stand, without touching the game
+        #[arg(long)]
+        plan: bool,
+        /// Fights at each distance, in place of the file's repeats=
+        #[arg(long)]
+        repeats: Option<u32>,
+        /// Folder for results.csv, summary.txt and the replays; by default
+        /// results/<file name>/<date>-<system> beside the file
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Spawn a unit and drop it at each screen point (reference pixels, "x,y"), for calibration
     Drop {
         #[arg(long, default_value = "Crawler")]
@@ -215,6 +231,95 @@ fn load(path: &PathBuf) -> Result<Board> {
 /// The compiled-in calibrations, with any saved by `grounds calibrate` in their place.
 fn calibrations() -> Calibrations {
     Calibrations::load(&default_path())
+}
+
+/// `grounds sweep`: list a sweep's distances, then fight them unless `plan`.
+fn sweep(file: &PathBuf, plan: bool, repeats: Option<u32>, out: Option<PathBuf>) -> Result<()> {
+    use mechabellum_grounds::sweep::{self, Sweep};
+    let text =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let board = Board::parse(&text)?;
+    let mut spec = Sweep::parse(&text).map_err(anyhow::Error::msg)?;
+    if let Some(n) = repeats {
+        spec = spec.with_repeats(n).map_err(anyhow::Error::msg)?;
+    }
+    let (trials, skipped) = sweep::trials(&board, &spec).map_err(anyhow::Error::msg)?;
+    let moving = sweep::side_name(&board, spec.moving);
+    println!(
+        "{} distances, {} fights each, moving {moving}:",
+        trials.len(),
+        spec.repeats
+    );
+    for t in &trials {
+        let side = t.board.sides.iter().find(|s| s.half == Some(spec.moving));
+        let at: Vec<String> = side
+            .into_iter()
+            .flat_map(|s| &s.units)
+            .map(|u| {
+                format!(
+                    "{} at {:.1},{:.1}",
+                    u.name,
+                    f64::from(u.x) / 10.0,
+                    f64::from(u.y) / 10.0
+                )
+            })
+            .collect();
+        println!(
+            "{:>6.1} squares apart ({:>5.1} between edges): {}",
+            f64::from(t.distance) / 10.0,
+            f64::from(t.gap) / 10.0,
+            at.join(", ")
+        );
+    }
+    for line in &skipped {
+        println!("skipped {line}");
+    }
+    if plan {
+        return Ok(());
+    }
+    if let Some(why) = sweep::not_ready(&board) {
+        bail!(why);
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let dir = out.unwrap_or_else(|| default_sweep_dir(file));
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        std::fs::copy(file, dir.join("experiment.txt"))?;
+        println!("results go to {}", dir.display());
+        let rows = sweep::run(
+            &board,
+            &spec,
+            &calibrations(),
+            &replay_dir(),
+            &dir.join("results.csv"),
+            &dir.join("replays"),
+            &Print,
+        )?;
+        let summary = sweep::summary(&board, &rows);
+        std::fs::write(dir.join("summary.txt"), &summary)?;
+        println!("\n{summary}");
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = out;
+        bail!("fighting a sweep needs the game, on Windows or macOS; --plan works anywhere")
+    }
+}
+
+/// results/<file name>/<UTC date and time>-<system> beside the experiment file.
+#[cfg(any(windows, target_os = "macos"))]
+fn default_sweep_dir(file: &std::path::Path) -> PathBuf {
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "sweep".into());
+    let when = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    file.parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("results")
+        .join(stem)
+        .join(format!("{when}-{}", std::env::consts::OS))
 }
 
 fn main() -> Result<()> {
@@ -425,6 +530,12 @@ fn main() -> Result<()> {
             let mut game = mechabellum_grounds::driver::Game::find()?;
             mechabellum_grounds::flow::clear_both(&mut game)?;
         }
+        Command::Sweep {
+            file,
+            plan,
+            repeats,
+            out,
+        } => sweep(&file, plan, repeats, out)?,
         #[cfg(any(windows, target_os = "macos"))]
         Command::Verify { code, fresh } => {
             let board = load(&code)?;

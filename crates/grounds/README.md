@@ -22,7 +22,12 @@ grounds enter                # from the main menu or the lobby into the sandbox
 grounds place board.txt      # set up the board in the sandbox that's open
 grounds verify board.txt     # enter on the code's map, set it up, fight, compare the saved replay
 grounds replay match.grbr --round 3   # re-fight a real round and compare the outcome
+grounds sweep --plan duel.md # list the distances a sweep would fight, without the game
+grounds sweep duel.md        # fight one board at many distances apart, record who wins
 ```
+
+Sweeps are for unit-against-unit questions; [docs/duels.md](../../docs/duels.md) is the guide,
+and `experiments/duels/` holds examples.
 
 Release builds run much faster than debug ones; use them for real runs. `grounds --help` lists
 every command, including the measuring tools used to build it (`calibrate`, `click-map`,
@@ -62,6 +67,7 @@ never presses Play: each step of the way first checks which screen the game show
 | Techs | The four each unit has equipped in Testing Grounds (yours for the south half, the Bot's for the north) |
 | Items | Every item in the Equipment tab |
 | Buildings, devices | The Squad tab's Building tiles and Devices row |
+| Research, specialists | Not yet (below) |
 
 Testing Grounds' zone is a square smaller at the front and the sides than a ranked game's, so a
 unit on the very front line moves back a square; `verify` lists those as notes, not mismatches.
@@ -73,7 +79,9 @@ ground between differs), techs not equipped in Testing Grounds, items not in the
 `place` and `verify` refuse such a code instead.
 
 **Not yet:** choosing which four techs a unit has equipped (Testing Grounds Tools, Adjust Unit
-Tech). Until then a tech must already be equipped to be researched.
+Tech). Until then a tech must already be equipped to be researched. Nor the Attack and Defense
+Enhancement levels or specialists a code can give a side: `verify` and `sweep` refuse a code
+with them, and `replay` and the desktop app leave them out and say so.
 
 ## How it works
 

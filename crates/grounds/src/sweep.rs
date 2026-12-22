@@ -1,0 +1,766 @@
+//! Distance sweeps: one board fought again and again in Testing Grounds, with one side moved
+//! further back each time, to find how far apart two armies must start for the result to change.
+//! An experiment file holds the board code and a `[sweep]` line; docs/duels.md is the guide.
+//!
+//! The distance is measured along the board, center to center, between each side's unit nearest
+//! the middle. Every unit of the moving side moves by the same amount, so a formation keeps its
+//! shape.
+
+use mechabellum::board::{Board, Half, Side};
+use mechabellum::BattleRecord;
+
+use std::fmt::Write as _;
+
+/// Testing Grounds' deployment zone, in replay units (10 per square) from the middle: its front
+/// edge from round 2 on, and its back edge, which is the ranked zone's.
+const ZONE_FRONT: i32 = (crate::FRONT_EDGE * 10.0) as i32;
+const ZONE_BACK: i32 = 310;
+/// Most distances one sweep may hold, and most fights per distance.
+const MAX_DISTANCES: usize = 200;
+const MAX_REPEATS: u32 = 50;
+
+/// What a `[sweep]` line asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sweep {
+    /// The half whose units move back.
+    pub moving: Half,
+    /// Distances in replay units (10 per square), center to center along the board.
+    pub from: i32,
+    pub to: i32,
+    pub step: i32,
+    /// Fights at each distance.
+    pub repeats: u32,
+}
+
+impl Sweep {
+    /// Read the first `[sweep ...]` line in an experiment file, e.g.
+    /// `[sweep move=north from=7 to=33 step=2 repeats=1]`. Distances are in squares.
+    pub fn parse(text: &str) -> Result<Sweep, String> {
+        let lower = text.to_ascii_lowercase();
+        let start = lower.find("[sweep").ok_or("no [sweep ...] line found")?;
+        let end = start
+            + text[start..]
+                .find(']')
+                .ok_or("the [sweep ...] line has no closing ]")?;
+        let mut sweep = Sweep {
+            moving: Half::North,
+            from: 0,
+            to: 0,
+            step: 10,
+            repeats: 1,
+        };
+        let (mut from, mut to) = (None, None);
+        for attr in text[start + "[sweep".len()..end].split_whitespace() {
+            let (key, value) = attr
+                .split_once('=')
+                .ok_or_else(|| format!("{attr:?} needs a value"))?;
+            let squares = |v: &str| -> Result<i32, String> {
+                let n: f64 = v
+                    .parse()
+                    .map_err(|_| format!("{key}={v}: not a number of squares"))?;
+                if !(0.0..=80.0).contains(&n) || (n * 2.0).fract() != 0.0 {
+                    return Err(format!("{key}={v}: whole or half squares from 0 to 80"));
+                }
+                Ok((n * 10.0).round() as i32)
+            };
+            match key.to_ascii_lowercase().as_str() {
+                "move" => {
+                    sweep.moving = match value.to_ascii_lowercase().as_str() {
+                        "north" => Half::North,
+                        "south" => Half::South,
+                        _ => return Err(format!("move={value}: north or south")),
+                    }
+                }
+                "from" => from = Some(squares(value)?),
+                "to" => to = Some(squares(value)?),
+                "step" => sweep.step = squares(value)?,
+                "repeats" => {
+                    sweep.repeats = value
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=MAX_REPEATS).contains(n))
+                        .ok_or_else(|| format!("repeats={value}: 1 to {MAX_REPEATS}"))?
+                }
+                _ => return Err(format!("[sweep] has no {key} attribute")),
+            }
+        }
+        sweep.from = from.ok_or("[sweep] needs from=")?;
+        sweep.to = to.ok_or("[sweep] needs to=")?;
+        if sweep.step == 0 || sweep.step % 10 != 0 {
+            return Err(
+                "step is a whole number of squares, at least 1: moving a unit by part \
+                        of a square takes it off the grid"
+                    .into(),
+            );
+        }
+        if sweep.to < sweep.from {
+            return Err("to is less than from".into());
+        }
+        if sweep.distances().len() > MAX_DISTANCES {
+            return Err(format!("more than {MAX_DISTANCES} distances"));
+        }
+        Ok(sweep)
+    }
+
+    /// The same sweep with `repeats` fights at each distance.
+    pub fn with_repeats(mut self, repeats: u32) -> Result<Sweep, String> {
+        if !(1..=MAX_REPEATS).contains(&repeats) {
+            return Err(format!("repeats={repeats}: 1 to {MAX_REPEATS}"));
+        }
+        self.repeats = repeats;
+        Ok(self)
+    }
+
+    /// Every distance, nearest first, in replay units.
+    pub fn distances(&self) -> Vec<i32> {
+        (0..)
+            .map(|k| self.from + k * self.step)
+            .take_while(|d| *d <= self.to)
+            .take(MAX_DISTANCES + 1)
+            .collect()
+    }
+}
+
+/// Why the board can't be fought yet, if it can't. Setting research levels and specialists in
+/// Testing Grounds isn't done yet, so a board with any waits for it.
+pub fn not_ready(board: &Board) -> Option<String> {
+    let sides: Vec<String> = board
+        .sides
+        .iter()
+        .filter(|s| s.attack > 0 || s.defense > 0 || !s.specialists.is_empty())
+        .map(|s| s.name.clone().unwrap_or_else(|| "a side".into()))
+        .collect();
+    (!sides.is_empty()).then(|| {
+        format!(
+            "{} has research levels or specialists, and setting those in Testing Grounds \
+             isn't done yet; --plan still lists the distances",
+            sides.join(" and ")
+        )
+    })
+}
+
+/// One distance's board.
+#[derive(Debug, Clone)]
+pub struct Trial {
+    /// Center to center, in replay units.
+    pub distance: i32,
+    /// Edge to edge between the two nearest units, in replay units.
+    pub gap: i32,
+    pub board: Board,
+}
+
+/// A unit's depth along the board, in replay units.
+fn depth(u: &mechabellum::board::BoardUnit) -> i32 {
+    let (w, d) = mechabellum::footprint(u.unit_id).unwrap_or((2, 2));
+    i32::from(if u.rotated { w } else { d }) * 10
+}
+
+/// How far a side's units stand from the middle: (nearest center, its unit's depth).
+fn front(side: &Side) -> Option<(i32, i32)> {
+    side.units
+        .iter()
+        .map(|u| (u.y.abs(), depth(u)))
+        .min_by_key(|(y, _)| *y)
+}
+
+/// The board at each of the sweep's distances, and a line for each distance it can't hold
+/// (a unit would leave the zone or overlap a tower).
+pub fn trials(board: &Board, sweep: &Sweep) -> Result<(Vec<Trial>, Vec<String>), String> {
+    let moving = board
+        .sides
+        .iter()
+        .position(|s| s.half == Some(sweep.moving))
+        .ok_or("no side has the half the sweep moves (give each side half=south or north)")?;
+    let other_half = match sweep.moving {
+        Half::South => Half::North,
+        Half::North => Half::South,
+    };
+    let other = board
+        .sides
+        .iter()
+        .position(|s| s.half == Some(other_half))
+        .ok_or("a sweep needs one side on each half")?;
+    let (Some((near, near_depth)), Some((other_near, other_depth))) =
+        (front(&board.sides[moving]), front(&board.sides[other]))
+    else {
+        return Err("both sides need units".into());
+    };
+    let own = near + other_near;
+    let mut out = Vec::new();
+    let mut skipped = Vec::new();
+    for distance in sweep.distances() {
+        let squares = f64::from(distance) / 10.0;
+        if (distance - own) % 10 != 0 {
+            return Err(format!(
+                "the board's units stand {:.1} squares apart; a sweep moves them by whole \
+                 squares, so its distances must be whole squares from that",
+                f64::from(own) / 10.0
+            ));
+        }
+        let shift = distance - own;
+        let mut b = board.clone();
+        let sign = if sweep.moving == Half::South { -1 } else { 1 };
+        let mut outside = None;
+        for u in &mut b.sides[moving].units {
+            u.y += sign * shift;
+            let (t, d) = (u.y.abs(), depth(u));
+            if t - d / 2 < ZONE_FRONT || t + d / 2 > ZONE_BACK || u.y.signum() != sign {
+                outside = Some(u.name.clone());
+            }
+        }
+        if let Some(name) = outside {
+            skipped.push(format!(
+                "{squares:.1} squares: the {name} would stand outside Testing Grounds' zone \
+                 (from {} to {} squares from the middle)",
+                ZONE_FRONT / 10,
+                ZONE_BACK / 10
+            ));
+            continue;
+        }
+        let problems: Vec<String> = b
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("overlaps"))
+            .collect();
+        if !problems.is_empty() {
+            skipped.push(format!("{squares:.1} squares: {}", problems.join("; ")));
+            continue;
+        }
+        out.push(Trial {
+            distance,
+            gap: distance - near_depth / 2 - other_depth / 2,
+            board: b,
+        });
+    }
+    Ok((out, skipped))
+}
+
+/// One side's part in the replay's last listed fight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub half: Option<Half>,
+    /// The name the replay gives the player (Testing Grounds: you and "Bot").
+    pub player: String,
+    /// "Win", "Lose" or "Deuce", as the replay lists it.
+    pub result: String,
+    /// Reactor HP the fight cost the side, when the replay records the round after it.
+    pub hp_lost: Option<i64>,
+}
+
+/// Each side's result in the last fight the replay lists, and the reactor HP it cost them. A
+/// Testing Grounds replay saved after a fight lists that fight last, and its last round record
+/// is the deployment after it.
+pub fn last_fight(record: &BattleRecord) -> Vec<Outcome> {
+    let detail = record.match_detail();
+    let last_board = detail
+        .rounds
+        .len()
+        .checked_sub(1)
+        .and_then(|i| Board::from_round(&detail, i));
+    record
+        .player_records
+        .player_record
+        .iter()
+        .map(|p| {
+            let results = p.fight_results().unwrap_or_default();
+            let fights = results.len() as u32;
+            let hp = |round: u32| -> Option<i64> {
+                p.player_round_records
+                    .player_round_record
+                    .iter()
+                    .find(|r| r.round.trim().parse::<u32>().ok() == Some(round))
+                    .and_then(|r| r.player_data.reactor_core.trim().parse().ok())
+            };
+            // Fight N is fought in round N; the record for round N+1 has the HP after it.
+            let hp_lost = match (hp(fights), hp(fights + 1)) {
+                (Some(before), Some(after)) if fights > 0 => Some(before - after),
+                _ => None,
+            };
+            let half = last_board.as_ref().and_then(|b| {
+                b.sides
+                    .iter()
+                    .find(|s| s.name.as_deref() == Some(p.name.as_str()))
+                    .and_then(|s| s.half)
+            });
+            Outcome {
+                half,
+                player: p.name.clone(),
+                result: results
+                    .last()
+                    .map(|r| r.trim().to_owned())
+                    .unwrap_or_default(),
+                hp_lost,
+            }
+        })
+        .collect()
+}
+
+/// The round the replay's last listed fight was fought in: fight N is fought in round N.
+pub fn last_fight_round(record: &BattleRecord) -> u32 {
+    record
+        .player_records
+        .player_record
+        .iter()
+        .filter_map(|p| p.fight_results().map(|r| r.len() as u32))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Which half won a fight: "south", "north", "draw" (both listed alike), or "unknown".
+pub fn winner(outcomes: &[Outcome]) -> &'static str {
+    let of = |half: Half| outcomes.iter().find(|o| o.half == Some(half));
+    match (of(Half::South), of(Half::North)) {
+        (Some(s), Some(n)) => match (s.result.as_str(), n.result.as_str()) {
+            ("Win", "Lose") => "south",
+            ("Lose", "Win") => "north",
+            (a, b) if a == b && !a.is_empty() => "draw",
+            _ => "unknown",
+        },
+        _ => "unknown",
+    }
+}
+
+/// One fight of a sweep, as the results file records it.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub distance: i32,
+    pub gap: i32,
+    pub repeat: u32,
+    /// The round it was fought in. Units' attack timing varies by round, so the same board
+    /// fought in the same round should come out the same.
+    pub round: u32,
+    pub version: u32,
+    pub winner: &'static str,
+    /// The board code's names for the winning side, or the half when it has none.
+    pub winner_name: String,
+    pub south_hp_lost: Option<i64>,
+    pub north_hp_lost: Option<i64>,
+    /// Where the replay's board differs from the trial's (empty: set up as asked).
+    pub differences: Vec<String>,
+    pub replay: String,
+}
+
+/// The results file's first line.
+pub const CSV_HEADER: &str = "distance_squares,gap_squares,repeat,round,game_version,winner,\
+                              winner_side,south_hp_lost,north_hp_lost,set_up_as_asked,differences,\
+                              replay";
+
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_owned()
+    }
+}
+
+impl Row {
+    /// One line of the results file.
+    pub fn csv(&self) -> String {
+        let opt = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
+        let mut line = String::new();
+        let _ = write!(
+            line,
+            "{:.1},{:.1},{},{},{},{},{},{},{},{},{},{}",
+            f64::from(self.distance) / 10.0,
+            f64::from(self.gap) / 10.0,
+            self.repeat,
+            self.round,
+            self.version,
+            self.winner,
+            csv_field(&self.winner_name),
+            opt(self.south_hp_lost),
+            opt(self.north_hp_lost),
+            self.differences.is_empty(),
+            csv_field(&self.differences.join("; ")),
+            csv_field(&self.replay),
+        );
+        line
+    }
+}
+
+/// The side names a board code gives each half, for reading results.
+pub fn side_name(board: &Board, half: Half) -> String {
+    board
+        .sides
+        .iter()
+        .find(|s| s.half == Some(half))
+        .and_then(|s| s.name.clone())
+        .unwrap_or_else(|| format!("{half:?}").to_lowercase())
+}
+
+/// A summary of a sweep's rows: at each distance, how many fights each side won, and where the
+/// winner changes. Rows set up other than asked are counted apart.
+pub fn summary(board: &Board, rows: &[Row]) -> String {
+    let mut out = String::new();
+    let (south, north) = (side_name(board, Half::South), side_name(board, Half::North));
+    let mut distances: Vec<i32> = rows.iter().map(|r| r.distance).collect();
+    distances.sort_unstable();
+    distances.dedup();
+    let _ = writeln!(
+        out,
+        "{:>9} {:>6}  {:>12} {:>12} {:>6} {:>8}",
+        "distance", "gap", south, north, "draw", "set up off"
+    );
+    let mut verdicts = Vec::new();
+    for d in distances {
+        let at: Vec<&Row> = rows.iter().filter(|r| r.distance == d).collect();
+        let good = || at.iter().filter(|r| r.differences.is_empty());
+        let count = |w: &str| good().filter(|r| r.winner == w).count();
+        let off = at.iter().filter(|r| !r.differences.is_empty()).count();
+        let (s, n, draw) = (count("south"), count("north"), count("draw"));
+        let _ = writeln!(
+            out,
+            "{:>9.1} {:>6.1}  {:>12} {:>12} {:>6} {:>8}",
+            f64::from(d) / 10.0,
+            f64::from(at[0].gap) / 10.0,
+            s,
+            n,
+            draw,
+            off
+        );
+        let verdict = match (s, n, draw) {
+            (s, 0, 0) if s > 0 => Some(south.as_str()),
+            (0, n, 0) if n > 0 => Some(north.as_str()),
+            (0, 0, 0) => None,
+            _ => Some("split"),
+        };
+        if let Some(v) = verdict {
+            verdicts.push((d, v));
+        }
+    }
+    let changes: Vec<String> = verdicts
+        .windows(2)
+        .filter(|w| w[0].1 != w[1].1)
+        .map(|w| {
+            format!(
+                "between {:.1} and {:.1} squares: {} to {}",
+                f64::from(w[0].0) / 10.0,
+                f64::from(w[1].0) / 10.0,
+                w[0].1,
+                w[1].1
+            )
+        })
+        .collect();
+    if changes.is_empty() {
+        if let Some((_, v)) = verdicts.first() {
+            let _ = writeln!(
+                out,
+                "\nThe winner never changes: {v} at every distance fought."
+            );
+        }
+    } else {
+        let _ = writeln!(out, "\nThe winner changes {}", changes.join("; "));
+    }
+    out
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub use driving::*;
+
+#[cfg(any(windows, target_os = "macos"))]
+mod driving {
+    use super::*;
+    use crate::calibration::Calibrations;
+    use crate::flow;
+    use crate::setup::{self, Options, Report};
+
+    use anyhow::{bail, Context, Result};
+
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    /// Fights in one Testing Grounds session before starting a fresh one, well inside the
+    /// preset's round limit.
+    const FIGHTS_PER_SESSION: usize = 15;
+
+    /// Fight every trial `sweep.repeats` times. Each row is appended to `results` (a CSV file,
+    /// created with its header if new) as soon as it's known, and each fight's replay copied
+    /// into `keep`, so a run that stops keeps what it found.
+    pub fn run(
+        board: &Board,
+        sweep: &Sweep,
+        calibrations: &Calibrations,
+        replays: &Path,
+        results: &Path,
+        keep: &Path,
+        report: &dyn Report,
+    ) -> Result<Vec<Row>> {
+        if let Some(why) = not_ready(board) {
+            bail!(why);
+        }
+        let (trials, skipped) = trials(board, sweep).map_err(anyhow::Error::msg)?;
+        for line in &skipped {
+            report.line(&format!("skipped {line}"));
+        }
+        if trials.is_empty() {
+            bail!("no distance in the sweep fits on the board");
+        }
+        std::fs::create_dir_all(keep)?;
+        let new_file = !results.exists();
+        let mut csv = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(results)
+            .with_context(|| format!("opening {}", results.display()))?;
+        if new_file {
+            writeln!(csv, "{CSV_HEADER}")?;
+        }
+        let (south, north) = setup::projections(calibrations, setup::board_map(board))?;
+        let mut rows = Vec::new();
+        let mut session: Option<crate::driver::Game> = None;
+        let mut fights_in_session = 0;
+        let total = trials.len() * sweep.repeats as usize;
+        for repeat in 1..=sweep.repeats {
+            for trial in &trials {
+                let n = rows.len() + 1;
+                report.line(&format!(
+                    "fight {n} of {total}: {:.1} squares apart, repeat {repeat}",
+                    f64::from(trial.distance) / 10.0
+                ));
+                let file = match session.as_mut() {
+                    Some(game) if fights_in_session < FIGHTS_PER_SESSION => {
+                        let reference = flow::clear_both(game)?;
+                        setup::place(
+                            game,
+                            &trial.board,
+                            &south,
+                            &north,
+                            None,
+                            Some(&reference),
+                            replays,
+                            report,
+                        )?;
+                        flow::run_round_and_save(game, replays)?
+                    }
+                    _ => {
+                        // A fresh session: Testing Grounds on the board's map, its round reached,
+                        // research and specialists taken, the first trial placed.
+                        let options = Options {
+                            fresh: true,
+                            leave_out: false,
+                        };
+                        let (mut game, _) =
+                            setup::set_up(&trial.board, calibrations, replays, options, report)?;
+                        fights_in_session = 0;
+                        let file = flow::run_round_and_save(&mut game, replays)?;
+                        session = Some(game);
+                        file
+                    }
+                };
+                fights_in_session += 1;
+                let row = read_fight(board, trial, repeat, &file, keep)?;
+                report.line(&format!(
+                    "  {} won{}",
+                    row.winner_name,
+                    if row.differences.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (set up off: {})", row.differences.join("; "))
+                    }
+                ));
+                writeln!(csv, "{}", row.csv())?;
+                csv.flush()?;
+                rows.push(row);
+            }
+        }
+        flow::tidy_replays();
+        Ok(rows)
+    }
+
+    /// Read a fight's replay: who won, and whether the board it recorded is the trial's.
+    fn read_fight(
+        board: &Board,
+        trial: &Trial,
+        repeat: u32,
+        file: &Path,
+        keep: &Path,
+    ) -> Result<Row> {
+        let kept: PathBuf = keep.join(file.file_name().context("replay has no file name")?);
+        std::fs::copy(file, &kept).with_context(|| format!("keeping {}", file.display()))?;
+        let record = BattleRecord::new_from_file(file, false)
+            .map_err(|e| anyhow::anyhow!("reading {}: {e:?}", file.display()))?;
+        let (_, _, differences) = setup::check_saved(&trial.board, &record)?;
+        let outcomes = last_fight(&record);
+        let winner = winner(&outcomes);
+        let lost = |half: Half| {
+            outcomes
+                .iter()
+                .find(|o| o.half == Some(half))
+                .and_then(|o| o.hp_lost)
+        };
+        let winner_name = match winner {
+            "south" => side_name(board, Half::South),
+            "north" => side_name(board, Half::North),
+            other => other.to_owned(),
+        };
+        Ok(Row {
+            distance: trial.distance,
+            gap: trial.gap,
+            repeat,
+            round: last_fight_round(&record),
+            version: record.version.trim().parse().unwrap_or(0),
+            winner,
+            winner_name,
+            south_hp_lost: lost(Half::South),
+            north_hp_lost: lost(Half::North),
+            differences,
+            replay: kept
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DUEL: &str = r#"
+[sweep move=north from=7 to=33 step=2 repeats=2]
+[board map="Railway Town" round=2]
+[side name="Sabertooth" half=south]
+[unit=Sabertooth at=-7.5,-3.5 level=2]
+[/side]
+[side name="Rhino" half=north]
+[unit=Rhino at=-7.5,3.5 level=2]
+[/side]
+[/board]"#;
+
+    #[test]
+    fn test_parse_sweep() {
+        let sweep = Sweep::parse(DUEL).unwrap();
+        assert_eq!(sweep.moving, Half::North);
+        assert_eq!(
+            (sweep.from, sweep.to, sweep.step, sweep.repeats),
+            (70, 330, 20, 2)
+        );
+        assert_eq!(sweep.distances().len(), 14);
+        assert!(
+            Sweep::parse("[sweep from=7 to=9 step=0.5]").is_err(),
+            "off the grid"
+        );
+        assert!(Sweep::parse("[sweep from=9 to=7]").is_err());
+        assert!(Sweep::parse("[sweep from=7]").is_err());
+        assert!(Sweep::parse("[sweep from=7 to=9 colour=red]").is_err());
+        assert!(Sweep::parse("[sweep from=1 to=80 step=1 repeats=99]").is_err());
+        assert!(Sweep::parse("no sweep here").is_err());
+    }
+
+    #[test]
+    fn test_trials_move_one_side_back() {
+        let board = Board::parse(DUEL).unwrap();
+        let sweep = Sweep::parse(DUEL).unwrap();
+        assert_eq!(not_ready(&board), None);
+        let (trials, skipped) = trials(&board, &sweep).unwrap();
+        // 3x3 units: the Rhino's center can go from 3.5 to 29.5 squares from the middle, so with
+        // the Sabertooth at 3.5 the distances run 7 to 33.
+        assert_eq!(trials.len(), 14, "{skipped:?}");
+        assert!(skipped.is_empty(), "{skipped:?}");
+        for t in &trials {
+            let saber = &t.board.sides[0].units[0];
+            let rhino = &t.board.sides[1].units[0];
+            assert_eq!((saber.x, saber.y), (-75, -35), "the other side stays put");
+            assert_eq!(rhino.x, -75);
+            assert_eq!(rhino.y - saber.y, t.distance);
+            assert_eq!(t.gap, t.distance - 30);
+        }
+        // Past the back of the zone: skipped, and said why.
+        let far = Sweep {
+            to: 360,
+            ..sweep.clone()
+        };
+        let (trials, skipped) = super::trials(&board, &far).unwrap();
+        assert_eq!(trials.len(), 14);
+        assert_eq!(skipped.len(), 1, "{skipped:?}");
+        assert!(skipped[0].contains("outside"), "{skipped:?}");
+        // Distances half a square off the board's own grid can't be reached.
+        let half = Sweep {
+            from: 75,
+            to: 95,
+            ..sweep
+        };
+        assert!(super::trials(&board, &half).is_err());
+
+        // A side with a specialist can be planned but not fought yet.
+        let with = DUEL.replace(
+            r#"[side name="Rhino" half=north]"#,
+            r#"[side name="Rhino" half=north specialists="Cost Control Specialist"]"#,
+        );
+        let board = Board::parse(&with).unwrap();
+        assert!(not_ready(&board).unwrap().starts_with("Rhino has"));
+        assert_eq!(super::trials(&board, &sweep).unwrap().0.len(), 14);
+    }
+
+    fn fixture(name: &str) -> BattleRecord {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(name);
+        BattleRecord::new_from_file(path, false).unwrap()
+    }
+
+    /// A Testing Grounds replay saved after one fight (game 2369): your side, south, lost it
+    /// and 900 HP; the Bot, north, won.
+    #[test]
+    fn test_last_fight() {
+        let record = fixture("testing_grounds_2369.xml");
+        let outcomes = last_fight(&record);
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(outcomes[0].half, Some(Half::South));
+        assert_eq!(outcomes[0].result, "Lose");
+        assert_eq!(outcomes[0].hp_lost, Some(900));
+        assert_eq!(outcomes[1].half, Some(Half::North));
+        assert_eq!(outcomes[1].result, "Win");
+        assert_eq!(outcomes[1].hp_lost, Some(0));
+        assert_eq!(winner(&outcomes), "north");
+        assert_eq!(last_fight_round(&record), 1);
+    }
+
+    #[test]
+    fn test_rows_and_summary() {
+        let board = Board::parse(DUEL).unwrap();
+        let row = |distance: i32, winner: &'static str, off: bool| Row {
+            distance,
+            gap: distance - 30,
+            repeat: 1,
+            round: 2,
+            version: 2409,
+            winner,
+            winner_name: if winner == "south" {
+                "Sabertooth"
+            } else {
+                "Rhino"
+            }
+            .into(),
+            south_hp_lost: Some(0),
+            north_hp_lost: None,
+            differences: if off {
+                vec!["North: Rhino at -7.5,9.5 landed, \"far\"".into()]
+            } else {
+                vec![]
+            },
+            replay: "x.grbr".into(),
+        };
+        let line = row(90, "north", true).csv();
+        assert_eq!(line.split(',').next(), Some("9.0"));
+        assert!(
+            line.contains(",false,\"North: Rhino at -7.5,9.5 landed, \"\"far\"\"\","),
+            "{line}"
+        );
+        assert_eq!(CSV_HEADER.split(',').count(), 12);
+        assert_eq!(line.split(',').nth(3), Some("2"), "the round");
+
+        let rows = vec![
+            row(70, "north", false),
+            row(90, "north", false),
+            row(90, "south", true),
+            row(110, "south", false),
+            row(130, "south", false),
+        ];
+        let text = summary(&board, &rows);
+        assert!(
+            text.contains("between 9.0 and 11.0 squares: Rhino to Sabertooth"),
+            "{text}"
+        );
+    }
+}

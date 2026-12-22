@@ -257,6 +257,20 @@ Commit each step once it's verified.
 30. **The item used in a 2.2.0 match's last round is lost.** From 2409 `PAD_UseEquipment`
     names the slot it fills, and only the next round's item list says what's in it.
 
+## Duels (docs/duels.md)
+
+31. **Set research levels and specialists in Testing Grounds.** The Research Center panel has
+    the two enhancements at y 1512, x 622 and 736; specialists are in the Tools tab. Measure
+    both sides (the north half is the Bot's), then drop `setup::leave_out_research`'s blanket
+    removal and `sweep::not_ready`. Until then the Cost Control sweep in `experiments/duels/`
+    can't run; its no-specialist control can.
+32. **Check a 2.2.0 Testing Grounds replay still holds the round after the fight.** A sweep reads
+    the fight's result and HP from it (`sweep::last_fight`); 2369's did. If 2409's doesn't, the
+    winner reads "unknown".
+33. **Re-measure what the sweep's controls assume:** that the south and north halves fight
+    alike (the swapped control), and whether the same board in the same round always fights the
+    same way (repeats, by the `round` column).
+
 ## Housekeeping
 
 23. ~~Delete the merged `version-compat` and `workspace` branches~~ Done 2026-10-02, locally and on GitHub.

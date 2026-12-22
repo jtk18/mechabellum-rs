@@ -21,7 +21,7 @@ replay, and (later) have the tester set it up in Testing Grounds.
 | Tag | Attributes | Notes |
 |---|---|---|
 | `[board]` … `[/board]` | `version`, `map`, `round` (all optional) | One per code. Text before and after it is ignored. |
-| `[side]` … `[/side]` | `name`, `hp` (optional). `[side=Name]` is short for `name`. | Up to 8 sides. |
+| `[side]` … `[/side]` | `name`, `hp`, `half`, `attack`, `defense`, `specialists` (all optional). `[side=Name]` is short for `name`. | Up to 8 sides. |
 | `[unit=Name]` | `at` (required), `level`, `rotated`, `techs`, `items` | No closing tag. Up to 300 per side. |
 | `[building=Name]` | `at` (required) | A wall, cannon, or barricade. No closing tag. Up to 50 per side. |
 | `[device=Name]` | `at` (required) | Shield Generator, Sentry Missile, or Missile Interceptor. Up to 50 per side. |
@@ -138,6 +138,27 @@ anywhere on the half, not in sockets. A Missile Interceptor is used up when it s
 so the replay's record after the fight loses it; codes copied from a replay add the devices that
 stood as the round began to make up for that, but one set up and used up in the same round
 can't be seen.
+
+## Research and specialists
+
+```text
+[side name="Rhino" half=north attack=1 defense=2 specialists="Cost Control Specialist"]
+```
+
+- **`attack`** and **`defense`** are the side's Attack and Defense Enhancement levels, researched
+  at the Research Center: 0 (the default) to 2 in ranked play, up to 6 for Star Expedition's
+  I to VI.
+- **`specialists`** lists the side's specialists by name, separated by commas or semicolons, up
+  to 16. Where several share a name (two Mass-Produced Heavy Armor, for one), add the ID as for
+  items: `"Mass-Produced Heavy Armor #10526"`. `#ID` alone also works.
+- A replay lists researched enhancements among the specialists, so a code may too:
+  `specialists="Attack Enhancement II"` is the same as `attack=2`. Codes copied from replays
+  write them as `attack` and `defense`.
+- These change every unit of the side: Cost Control Specialist, for one, gives more supply but
+  takes away attack and HP. docs/duels.md tests what that's worth in a fight.
+- `grounds` can't set them in Testing Grounds yet. `grounds verify` and `grounds sweep` refuse a
+  code that has them; `grounds replay` and the desktop app's re-fight leave them out and say so;
+  `grounds place` places units only.
 
 ## Limits
 

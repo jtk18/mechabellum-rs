@@ -123,6 +123,9 @@ pub struct SideLayout {
     /// Techs researched by this round, per unit type.
     pub enabled_techs: Vec<UnitTechs>,
     pub specialists: Vec<String>,
+    /// The same specialists by officer ID, in the same order (an ID that isn't a number is
+    /// left out). The Research Center's enhancements are among them.
+    pub specialist_ids: Vec<u32>,
     /// Cards offered before this round's fight (2.0+), and the ones picked. In modes where
     /// players choose from one shared set, every player gets the same offers.
     pub cards_offered: Vec<CardRef>,
@@ -765,6 +768,12 @@ impl BattleRecord {
                         .int
                         .iter()
                         .map(|id| super::specialist::specialist_name(id, version))
+                        .collect(),
+                    specialist_ids: data
+                        .officers
+                        .int
+                        .iter()
+                        .filter_map(|id| id.trim().parse().ok())
                         .collect(),
                     rebuilt,
                 };

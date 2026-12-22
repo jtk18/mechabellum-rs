@@ -177,6 +177,10 @@ it needs Accessibility and Screen Recording.
 [crates/grounds/README.md](crates/grounds/README.md) covers all of that, what it can and can't set
 up, and how it works.
 
+`grounds sweep` fights one board again and again with one side moved further back each time,
+to find the distance where the winner changes: a unit-against-unit test anyone with the game
+can re-run from an experiment file. [docs/duels.md](docs/duels.md) is the guide.
+
 ## Desktop releases and updates
 
 `.github/workflows/release.yml` builds the installers. Push a tag matching the version in

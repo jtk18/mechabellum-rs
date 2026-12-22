@@ -15,6 +15,7 @@ pub mod flow;
 pub mod mac;
 pub mod screen;
 pub mod setup;
+pub mod sweep;
 #[cfg(windows)]
 pub mod win;
 
