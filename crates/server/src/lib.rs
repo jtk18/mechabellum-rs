@@ -11,9 +11,10 @@ pub use games::{
     ArmyMeans, CardPage, CardPlayer, DeploymentStat, GameStats, MatchCard, Matchup, UnitUseStat,
 };
 pub use store::{
-    Account, Dispute, Facets, IngestOutcome, MatchCopy, MatchRow, Period, Rating, RatingBand,
-    Rejection, RobustStats, Stats, StatsFilter, Store, SyncRejection, TechStat, Trend, TrendCell,
-    UnitTechStats, UploadKey, UsageStat, VersionTotals, VersionTrends, MAX_DOCUMENT_BYTES,
+    Account, Dispute, Facets, IngestOutcome, LoggedResult, MatchCopy, MatchRow, Period, Rating,
+    RatingBand, Rejection, RobustStats, Stats, StatsFilter, Store, SyncRejection, TechStat, Trend,
+    TrendCell, UnitTechStats, UploadKey, UsageStat, VersionTotals, VersionTrends,
+    MAX_DOCUMENT_BYTES,
 };
 
 /// Header naming the Mechabellum account (user ID) a shared upload is for.

@@ -119,13 +119,15 @@ impl BattleRecord {
     }
 
     fn parse_document(document: &str, source: &Path) -> Result<Self, ParseError> {
-        from_str(document).map_err(|e| {
+        let mut record: Self = from_str(document).map_err(|e| {
             ParseError::UnableToParse(
                 source.into(),
                 document.to_owned().into(),
                 e.to_string().into(),
             )
-        })
+        })?;
+        record.resolve_equipment_slots();
+        Ok(record)
     }
 }
 

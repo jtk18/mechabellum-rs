@@ -1,8 +1,10 @@
-//! Ratings from the game's own log. Replays don't record MMR, but when a match starts the game
-//! logs a message with the battle ID and each player's `eloScore`, `rankPoint`, and level.
-//! The log only holds the current and previous session, so it's read as it grows.
+//! Ratings and results from the game's own log. Replays don't record MMR, but when a match
+//! starts the game logs a message with the battle ID and each player's `eloScore`, `rankPoint`,
+//! level and team. When it ends the game logs the winning team, which from game 2.2.0 a replay
+//! doesn't record. The log only holds the current and previous session, so it's read as it
+//! grows.
 
-use mechabellum_server::{Rating, Store};
+use mechabellum_server::{LoggedResult, Rating, Store};
 use serde_json::Value;
 
 use std::io::{Read, Seek, SeekFrom};
@@ -118,6 +120,87 @@ pub fn parse_ratings(text: &str) -> Vec<(String, Vec<Rating>)> {
     found
 }
 
+/// A match's end as the game logged it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    pub battle_id: String,
+    /// The game's reason: `ReasonNormal`, `GiveUp` and so on.
+    pub reason: String,
+    pub results: Vec<LoggedResult>,
+}
+
+/// The token after `key` in `text`.
+fn token_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let (_, rest) = text.split_once(key)?;
+    rest.split_whitespace().next()
+}
+
+/// The battle ID and each player's account and team (counting from 1) from a match-start line.
+fn match_start(line: &str) -> Option<(String, Vec<(String, i64)>)> {
+    let start = line.find('[')?;
+    let value: Value = serde_json::from_str(json_span(line, start)?).ok()?;
+    let message = value
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|m| m["info"]["BattleID"].is_string())?;
+    let battle = message["info"]["BattleID"].as_str()?.to_owned();
+    let teams: Option<Vec<(String, i64)>> = message["playeres"]
+        .as_array()?
+        .iter()
+        .map(|p| {
+            let info = &p["baseInfo"];
+            Some((info["userid"].as_str()?.to_owned(), info["team"].as_i64()?))
+        })
+        .collect();
+    Some((battle, teams?))
+}
+
+/// Matches' ends in a growing log. A match's end is the `GameRiver.GameOverInfo` line, whose
+/// `WinnerTeamIndex` counts teams from 0; the battle and the players' teams come from the match
+/// start before it. The two can fall in different reads, so the last start is kept between them.
+#[derive(Debug, Default)]
+pub struct Endings {
+    started: Option<(String, Vec<(String, i64)>)>,
+}
+
+impl Endings {
+    pub fn read(&mut self, text: &str) -> Vec<Ending> {
+        let mut found = Vec::new();
+        for line in text.lines() {
+            if line.contains("\"BattleID\"") && line.contains("\"playeres\"") {
+                if let Some(start) = match_start(line) {
+                    self.started = Some(start);
+                }
+                continue;
+            }
+            let Some((_, over)) = line.split_once("GameRiver.GameOverInfo") else {
+                continue;
+            };
+            let Some(winner) =
+                token_after(over, "WinnerTeamIndex :").and_then(|t| t.parse::<i64>().ok())
+            else {
+                continue;
+            };
+            let Some((battle_id, teams)) = self.started.take() else {
+                continue;
+            };
+            found.push(Ending {
+                battle_id,
+                reason: token_after(over, "Reason :").unwrap_or_default().to_owned(),
+                results: teams
+                    .into_iter()
+                    .map(|(player_id, team)| LoggedResult {
+                        player_id,
+                        won: Some(team) == winner.checked_add(1),
+                    })
+                    .collect(),
+            });
+        }
+        found
+    }
+}
+
 /// Read the previous session's log once, then follow the current one as it grows. Runs until
 /// `stop` is set.
 pub fn follow(dirs: Vec<PathBuf>, store: Arc<Store>, stop: Arc<AtomicBool>) {
@@ -136,7 +219,19 @@ pub fn follow(dirs: Vec<PathBuf>, store: Arc<Store>, stop: Arc<AtomicBool>) {
         }
         std::thread::sleep(Duration::from_secs(5));
     };
-    log::info!("reading ratings from {}", dir.join("Player.log").display());
+    log::info!(
+        "reading ratings and results from {}",
+        dir.join("Player.log").display()
+    );
+    let save_endings = |endings: Vec<Ending>| {
+        for ending in endings {
+            if let Err(e) =
+                store.put_logged_result(&ending.battle_id, &ending.results, &ending.reason)
+            {
+                log::warn!("saving how {} ended: {e:#}", ending.battle_id);
+            }
+        }
+    };
     let save = |text: &str| {
         if let Some(id) = parse_logged_in(text) {
             if let Err(e) = store.set_local_player(&id) {
@@ -150,14 +245,21 @@ pub fn follow(dirs: Vec<PathBuf>, store: Arc<Store>, stop: Arc<AtomicBool>) {
         }
     };
     if let Ok(previous) = std::fs::read(dir.join("Player-prev.log")) {
-        save(&String::from_utf8_lossy(&previous));
+        let previous = String::from_utf8_lossy(&previous);
+        save(&previous);
+        save_endings(Endings::default().read(&previous));
     }
 
     let current = dir.join("Player.log");
     let mut offset = 0u64;
     let mut partial = String::new();
+    let endings = std::cell::RefCell::new(Endings::default());
+    let save_current = |text: &str| {
+        save(text);
+        save_endings(endings.borrow_mut().read(text));
+    };
     while !stop.load(Ordering::Relaxed) {
-        if let Err(e) = read_new(&current, &mut offset, &mut partial, &save) {
+        if let Err(e) = read_new(&current, &mut offset, &mut partial, &save_current) {
             log::debug!("reading {}: {e}", current.display());
         }
         std::thread::sleep(Duration::from_secs(5));
@@ -257,5 +359,53 @@ mod tests {
                    [C] receive server id : 42\r\n[C] receive server id : \n";
         assert_eq!(parse_logged_in(log).as_deref(), Some("42"));
         assert_eq!(parse_logged_in("nothing here"), None);
+    }
+
+    /// The game's end-of-match line names the winning team counting from 0, and the match
+    /// start names the players' teams counting from 1 (as the 2386 logs on hand read,
+    /// 2026-12-22). The start and the end may come in different reads.
+    #[test]
+    fn test_endings_pair_the_winner_with_the_match_start() {
+        let start = |battle: &str| {
+            format!(
+                r#"[{{ "info": {{ "SystemSeed": 1, "BattleID": "{battle}" }}, "playeres": [ {{ "baseInfo": {{ "userid": "11", "team": 1 }} }}, {{ "baseInfo": {{ "userid": "22", "team": 2 }} }} ] }}]"#
+            )
+        };
+        let over = |reason: &str, team: i64| {
+            format!("[C] process message immediate : GameRiver.GameOverInfo , Score : 0 Reason : {reason} WinnerTeamIndex : {team} [11,]")
+        };
+        let result = |id: &str, won: bool| LoggedResult {
+            player_id: id.into(),
+            won,
+        };
+        let mut endings = Endings::default();
+        assert_eq!(
+            endings.read(&format!("noise\n{}\nmore\n", start("a--1"))),
+            vec![]
+        );
+        assert_eq!(
+            endings.read(&format!("{}\n", over("GiveUp", 1))),
+            vec![Ending {
+                battle_id: "a--1".into(),
+                reason: "GiveUp".into(),
+                results: vec![result("11", false), result("22", true)],
+            }]
+        );
+        // An end with no start before it, or the same end logged twice, adds nothing.
+        assert_eq!(endings.read(&over("ReasonNormal", 0)), vec![]);
+        let both = format!("{}\n{}\n", start("b--2"), over("ReasonNormal", 0));
+        let found = endings.read(&both);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].battle_id, "b--2");
+        assert_eq!(
+            found[0].results,
+            vec![result("11", true), result("22", false)]
+        );
+        // A start whose players lack a team is skipped.
+        let teamless = r#"[{ "info": { "BattleID": "c--3" }, "playeres": [ { "baseInfo": { "userid": "11" } } ] }]"#;
+        assert_eq!(
+            endings.read(&format!("{teamless}\n{}\n", over("ReasonNormal", 0))),
+            vec![]
+        );
     }
 }

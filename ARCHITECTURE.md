@@ -110,7 +110,8 @@ negative y; each side's own frame mirrors the north (negate x and y).
   background, serves the embedded router on `127.0.0.1:8765`, and exposes Tauri commands that
   call the `Store` directly.
 - **`watcher.rs`**: finds the replay folder and imports new replays. **`gamelog.rs`**: reads the
-  game's `Player.log` for MMR and the logged-in account (`local_player`). **`sync.rs`**: shares
+  game's `Player.log` for MMR, the logged-in account (`local_player`), and how each match ended
+  (`logged_results`), which settles 2.2.0 matches whose replay doesn't say. **`sync.rs`**: shares
   replays with a community server, other players' names removed first. **`steam.rs`**: Steam and
   install lookups, re-exported from the parser crate's `install.rs`. **`art.rs`**: unit art read
   from the player's own install (`unity-bundle-assets`); none of it ships or is committed.

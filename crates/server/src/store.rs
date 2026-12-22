@@ -153,6 +153,17 @@ CREATE TABLE IF NOT EXISTS player_ratings (
     elo_games   INTEGER,
     PRIMARY KEY (battle_id, player_id)
 );
+-- Local app: how each match ended, from the game's log: whether each player's team won. From
+-- game 2.2.0 a replay doesn't record its last fight's result, and a match its replay doesn't
+-- settle is settled from here (see settle_from_log).
+CREATE TABLE IF NOT EXISTS logged_results (
+    battle_id TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    won       INTEGER NOT NULL,
+    -- The game's reason: ReasonNormal, GiveUp and so on.
+    reason    TEXT NOT NULL,
+    PRIMARY KEY (battle_id, player_id)
+);
 -- Local app: which matches were offered to which community server, and any refusal.
 CREATE TABLE IF NOT EXISTS synced_matches (
     server    TEXT NOT NULL,
@@ -230,7 +241,9 @@ CREATE TABLE IF NOT EXISTS ingested_files (
 /// isn't settled either. 20: per-unit added and sold are NULL when the match's are; the rebuild
 /// counts a unit card as at least one unit and only summoning skills as summons. 21: a 1v1
 /// conceded during its last fight ("Lose" against "Deuce") is won by the player listed "Deuce".
-const SCHEMA_VERSION: i64 = 21;
+/// 22: version 2409 (game 2.2.0): results listed per round and items by slot; a match its
+/// replay doesn't settle is settled from the game's log (`logged_results`).
+const SCHEMA_VERSION: i64 = 22;
 
 /// Failed files are retried when the parser changes.
 const PARSER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -300,6 +313,13 @@ pub struct Rating {
     pub level: Option<i64>,
     /// Ranked games played, when known.
     pub elo_games: Option<i64>,
+}
+
+/// One player's side of how a match ended, as the game logged it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoggedResult {
+    pub player_id: String,
+    pub won: bool,
 }
 
 /// Largest value a rating field may hold. Real MMR, rank points and game counts are far below
@@ -1145,6 +1165,8 @@ impl Store {
         contained(&battle_id, || {
             insert_record(&tx, &battle_id, &record, &detail, uploaded_by)
         })?;
+        // The game logs a match's end before it saves the replay.
+        settle_from_log(&tx, Some(&battle_id))?;
         // A blob with no match row is left from a failed rebuild; this copy replaces it.
         tx.execute(
             "INSERT OR REPLACE INTO replay_blobs (battle_id, xml_gz) VALUES (?1, ?2)",
@@ -1432,6 +1454,32 @@ impl Store {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Record how a match ended, from the game's log, and settle the match with it if its
+    /// replay is stored and doesn't say who won (`settle_from_log`). For the local app only, like
+    /// `put_ratings`: the log is on the machine that played the match.
+    pub fn put_logged_result(
+        &self,
+        battle_id: &str,
+        results: &[LoggedResult],
+        reason: &str,
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for r in results {
+            tx.execute(
+                "INSERT OR REPLACE INTO logged_results (battle_id, player_id, won, reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![battle_id, r.player_id, r.won, reason],
+            )?;
+        }
+        let settled = settle_from_log(&tx, Some(battle_id))?;
+        tx.commit()?;
+        if settled > 0 {
+            log::info!("{battle_id}: settled from the game's log");
+        }
         Ok(())
     }
 
@@ -2383,6 +2431,8 @@ impl Store {
                     Err(e) => log::warn!("reindex {battle_id}: not stored: {e:#}"),
                 }
             }
+            // The rebuilt rows come from the replays alone.
+            settle_from_log(&tx, None)?;
             let stored: i64 =
                 tx.query_row("SELECT COUNT(*) FROM main.matches", [], |r| r.get(0))?;
             tx.commit()?;
@@ -2561,6 +2611,63 @@ fn ratio(n: u64, d: u64) -> f64 {
     } else {
         n as f64 / d as f64
     }
+}
+
+/// Settle the matches whose replay doesn't say who won (`matches.settled = 0`) from the game's
+/// log (`logged_results`), all of them or only `battle_id`. A match is settled when the log has a
+/// result for every stored player, the winners are as many as the mode has (as in
+/// `BattleRecord::results_settled`), and a fight was recorded. Returns how many were settled.
+///
+/// From game 2.2.0 no replay records its last fight's result, so a match that ends with a
+/// reactor destroyed is settled only this way. In the 9 matches of version 2386 the log on hand
+/// covered (2026-12-22), the logged winner was the replay's listed winner in 8, and in the
+/// ninth, a concession during the last fight, the player the replay lists "Deuce".
+fn settle_from_log(tx: &Connection, battle_id: Option<&str>) -> Result<usize> {
+    let candidates: Vec<(String, String)> = tx
+        .prepare_cached(
+            "SELECT m.battle_id, m.match_mode FROM matches m
+             WHERE m.settled = 0 AND (?1 IS NULL OR m.battle_id = ?1)
+               AND EXISTS (SELECT 1 FROM logged_results l WHERE l.battle_id = m.battle_id)
+               AND EXISTS (SELECT 1 FROM player_fights f WHERE f.battle_id = m.battle_id)",
+        )?
+        .query_map([battle_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut settled = 0;
+    for (battle_id, mode) in candidates {
+        let results: Vec<Option<bool>> = tx
+            .prepare_cached(
+                "SELECT l.won FROM players p LEFT JOIN logged_results l
+                   ON l.battle_id = p.battle_id AND l.player_id = p.player_id
+                 WHERE p.battle_id = ?1",
+            )?
+            .query_map([&battle_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if results.is_empty() || results.iter().any(Option::is_none) {
+            continue;
+        }
+        let winners = results.iter().filter(|r| **r == Some(true)).count();
+        let fits = match mode.trim() {
+            "VS_1_1" | "VS_4_Scuffle" => winners == 1,
+            "VS_2_2" => winners == 2,
+            _ => winners >= 1,
+        };
+        if !fits {
+            continue;
+        }
+        tx.execute(
+            "UPDATE players SET won = (
+                 SELECT l.won FROM logged_results l
+                 WHERE l.battle_id = players.battle_id AND l.player_id = players.player_id)
+             WHERE battle_id = ?1",
+            [&battle_id],
+        )?;
+        tx.execute(
+            "UPDATE matches SET settled = 1 WHERE battle_id = ?1",
+            [&battle_id],
+        )?;
+        settled += 1;
+    }
+    Ok(settled)
 }
 
 fn insert_record(
@@ -2967,5 +3074,157 @@ mod tests {
         assert!(err.to_string().contains("overflow"), "{err}");
         assert_eq!(contained("b2", || Ok(7)).unwrap(), 7);
         assert!(contained("b3", || -> Result<()> { anyhow::bail!("plain error") }).is_err());
+    }
+
+    /// A replay reshaped the way game 2.2.0 (2409) lists results: each round's record lists
+    /// only the fights before it, so no record lists the last fight's.
+    fn as_2409(xml: &str) -> String {
+        let xml = xml.replacen("<Version>2340</Version>", "<Version>2409</Version>", 1);
+        let mut out = String::new();
+        let mut rest = xml.as_str();
+        let mut round = 0usize;
+        while let Some(at) = rest.find('<') {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            if let Some(tail) = rest.strip_prefix("<round>") {
+                let end = tail.find("</round>").unwrap();
+                round = tail[..end].trim().parse().unwrap();
+            }
+            if rest.starts_with("<roundFightResult>") {
+                let end = rest.find("</roundFightResult>").unwrap() + "</roundFightResult>".len();
+                let kept: Vec<&str> = rest[..end]
+                    .split("<FightResultType>")
+                    .skip(1)
+                    .map(|r| r.split("</FightResultType>").next().unwrap())
+                    .take(round.saturating_sub(1))
+                    .collect();
+                out.push_str("<roundFightResult>");
+                for r in kept {
+                    out.push_str(&format!("<FightResultType>{r}</FightResultType>"));
+                }
+                out.push_str("</roundFightResult>");
+                rest = &rest[end..];
+                continue;
+            }
+            out.push('<');
+            rest = &rest[1..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// From game 2.2.0 a match that ends with a reactor destroyed isn't settled by its replay.
+    /// The game's log says who won: it settles the match whether it's recorded before or after
+    /// the replay is stored, and again after a rebuild, which reads the replays alone.
+    #[test]
+    fn test_logged_results_settle_2409_matches() {
+        let original = fixtures()
+            .into_iter()
+            .find(|(name, _)| name == "battle_record_2340.xml")
+            .unwrap()
+            .1;
+        let reshaped = as_2409(std::str::from_utf8(&original).unwrap());
+        let record = BattleRecord::from_bytes(reshaped.as_bytes(), Path::new("2409")).unwrap();
+        assert!(record.validate().is_empty(), "{:?}", record.validate());
+        assert!(!record.results_settled());
+        let battle = record.battle_info.battle_id.trim().to_owned();
+        let full = BattleRecord::from_bytes(&original, Path::new("2340")).unwrap();
+        let logged: Vec<LoggedResult> = full
+            .player_records
+            .player_record
+            .iter()
+            .zip(full.match_results())
+            .map(|(p, won)| LoggedResult {
+                player_id: p.id.trim().to_owned(),
+                won: won == Some(true),
+            })
+            .collect();
+        assert_eq!(logged.iter().filter(|r| r.won).count(), 1);
+        let mut expected: Vec<(String, bool)> = logged
+            .iter()
+            .map(|r| (r.player_id.clone(), r.won))
+            .collect();
+        expected.sort();
+        let state = |store: &Store| -> (bool, Vec<(String, bool)>) {
+            let conn = store.conn();
+            let settled = conn
+                .query_row(
+                    "SELECT settled FROM matches WHERE battle_id = ?1",
+                    [&battle],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let players = conn
+                .prepare("SELECT player_id, won FROM players WHERE battle_id = ?1 ORDER BY 1")
+                .unwrap()
+                .query_map([&battle], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            (settled, players)
+        };
+
+        // The replay first, then the log.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .ingest(reshaped.as_bytes(), Path::new("2409"), None)
+            .unwrap();
+        assert!(!state(&store).0);
+        store
+            .put_logged_result(&battle, &logged, "ReasonNormal")
+            .unwrap();
+        assert_eq!(state(&store), (true, expected.clone()));
+        store.reindex().unwrap();
+        assert_eq!(state(&store), (true, expected.clone()));
+
+        // The log first, as the game writes it.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .put_logged_result(&battle, &logged, "ReasonNormal")
+            .unwrap();
+        store
+            .ingest(reshaped.as_bytes(), Path::new("2409"), None)
+            .unwrap();
+        assert_eq!(state(&store), (true, expected.clone()));
+
+        // A log with two winners of a 1v1, or a player missing, settles nothing.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .ingest(reshaped.as_bytes(), Path::new("2409"), None)
+            .unwrap();
+        let both: Vec<LoggedResult> = logged
+            .iter()
+            .map(|r| LoggedResult {
+                won: true,
+                ..r.clone()
+            })
+            .collect();
+        store
+            .put_logged_result(&battle, &both, "ReasonNormal")
+            .unwrap();
+        assert!(!state(&store).0);
+        let store = Store::open_in_memory().unwrap();
+        store
+            .ingest(reshaped.as_bytes(), Path::new("2409"), None)
+            .unwrap();
+        store
+            .put_logged_result(&battle, &logged[..1], "ReasonNormal")
+            .unwrap();
+        assert!(!state(&store).0);
+
+        // A match its replay settles keeps the replay's result.
+        let store = Store::open_in_memory().unwrap();
+        store.ingest(&original, Path::new("2340"), None).unwrap();
+        let flipped: Vec<LoggedResult> = logged
+            .iter()
+            .map(|r| LoggedResult {
+                won: !r.won,
+                ..r.clone()
+            })
+            .collect();
+        store
+            .put_logged_result(&battle, &flipped, "ReasonNormal")
+            .unwrap();
+        assert_eq!(state(&store), (true, expected));
     }
 }

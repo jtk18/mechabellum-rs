@@ -243,6 +243,19 @@ Commit each step once it's verified.
 28. **Battle 20261217--67692993 ends "Deuce" for both** in its last fight, with no game log left
     to say how it ended, so it counts toward nothing. If it's a concession too, the rule in
     `BattleRecord::conceded_during_last_fight` (a "Lose" against a "Deuce") doesn't cover it.
+29. **2.2.0 replays don't record the last fight's result.** Version 2409's round records list
+    only the fights before their round, so a match that ends with a reactor destroyed doesn't
+    say who won (`LAST_FIGHT_UNLISTED_FROM`). The desktop app settles such matches from the
+    game's log (`logged_results`), which only the machine that played has. Still open:
+    - A community server can't: every shared 2.2.0 match stays unsettled there. The final
+      fight's outcome would have to be worked out from the armies, which means simulating it.
+    - The last fight's own result stays unknown in `player_fights` and the match card, even
+      when the log settles the match.
+    - How 2.2.0 records a concession during the last fight hasn't been seen yet.
+    - The three 2409 replays this was worked out from aren't ours to commit; the tests reshape
+      a 2340 fixture instead. Add one of our own once there is a 2.2.0 match to spare.
+30. **The item used in a 2.2.0 match's last round is lost.** From 2409 `PAD_UseEquipment`
+    names the slot it fills, and only the next round's item list says what's in it.
 
 ## Housekeeping
 

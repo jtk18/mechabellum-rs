@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// Created with https://github.com/Thomblin/xml_schema_generator then hand edited from parse error output.
 
@@ -190,7 +191,9 @@ pub struct PlayerData {
     /// `PlayerRecord::fight_results` there (see `FIGHT_RESULTS_LISTED_FROM`).
     #[serde(rename = "preRoundFightResult")]
     pub pre_round_fight_result: String,
-    /// Every fight's result for this player (version 2340 on), the last fight included.
+    /// This player's fight results (version 2340 on). Up to 2386 every record lists every
+    /// fight, the last included; from `LAST_FIGHT_UNLISTED_FROM` only the fights before this
+    /// record's round.
     #[serde(rename = "roundFightResult")]
     pub round_fight_result: RoundFightResult,
     pub units: Units,
@@ -202,6 +205,9 @@ pub struct PlayerData {
     #[serde(rename = "activeTechnologies")]
     pub active_technologies: ActiveTechnologies,
     pub equipments: Equipments,
+    /// The player's items by slot. From `EQUIPMENT_SLOTS_FROM` units name their items by slot.
+    #[serde(rename = "equipmentDatas")]
+    pub equipment_datas: EquipmentDatas,
     pub shop: Shop,
     pub contraptions: PlayerDataContraptions,
     #[serde(rename = "contraptionIndex")]
@@ -366,6 +372,33 @@ pub struct Equipments {}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
+pub struct EquipmentDatas {
+    #[serde(rename = "EquipmentData", default)]
+    pub equipment_data: Vec<EquipmentData>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EquipmentData {
+    /// The item's ID.
+    pub id: String,
+    /// Its slot (`EQUIPMENT_SLOTS_FROM` on; older replays leave it out).
+    pub index: String,
+}
+
+impl EquipmentDatas {
+    /// Item IDs by slot.
+    fn by_slot(&self) -> BTreeMap<&str, &str> {
+        self.equipment_data
+            .iter()
+            .map(|e| (e.index.trim(), e.id.trim()))
+            .filter(|(slot, id)| !slot.is_empty() && !id.is_empty())
+            .collect()
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct Shop {
     #[serde(rename = "$text")]
     pub text: Option<String>,
@@ -479,6 +512,11 @@ pub struct MatchActionData {
     pub buy_position: Option<PlayerRoundRecordActionRecordsMatchActionDataPosition>,
     #[serde(rename = "EquipmentID")]
     pub equipment_id: Option<String>,
+    /// The item slot a `PAD_UseEquipment` fills, in place of `EquipmentID`
+    /// (`EQUIPMENT_SLOTS_FROM` on). Parsing turns it into `equipment_id` where the replay says
+    /// which item the slot holds.
+    #[serde(rename = "EIDX")]
+    pub eidx: Option<String>,
     #[serde(rename = "ContraptionID")]
     pub contraption_id: Option<String>,
     #[serde(rename = "UnitIndex")]
@@ -628,6 +666,17 @@ pub struct RoundFightResult {
 /// on, `preRoundFightResult` reads "Win" for both players in every round and is never used.
 pub const FIGHT_RESULTS_LISTED_FROM: u32 = 2340;
 
+/// First version (game 2.2.0) whose round records each list only the fights before their round:
+/// the record for round N lists fights 1 to N-1, so no record lists the last fight's result. In
+/// the three replays of this version on hand (2026-12-22), every record's list was the start of
+/// the next one's.
+pub const LAST_FIGHT_UNLISTED_FROM: u32 = 2409;
+
+/// First version (game 2.2.0) whose units name their items by slot in the player's item list
+/// (`equipmentDatas`) rather than by item ID, and whose `PAD_UseEquipment` names the slot it
+/// fills (`EIDX`) rather than the item. Seen in the same three replays.
+pub const EQUIPMENT_SLOTS_FROM: u32 = 2409;
+
 /// A fight result the game writes: "Win", "Lose" or "Deuce". Anything else (a crafted or future
 /// value) is unknown.
 pub(crate) fn known_result(value: &str) -> Option<&'static str> {
@@ -640,17 +689,19 @@ pub(crate) fn known_result(value: &str) -> Option<&'static str> {
 }
 
 impl PlayerRecord {
-    /// Every fight's result in order, as the replay lists it (version 2340 on). Each round
-    /// record carries the same full list. In all 9 replays of version 2340 checked
-    /// (2026-10-27), each lost fight matched a drop in reactor HP (110 of 110 fights), and the
-    /// two players' lists were opposite fight for fight. Values aren't checked; see
-    /// `known_result`.
+    /// Every listed fight result in order (version 2340 on): the longest list any round record
+    /// carries. Up to 2386 each record carries the same full list. From
+    /// `LAST_FIGHT_UNLISTED_FROM` the lists grow a fight per round and the last fight is in
+    /// none of them. In all 9 replays of version 2340 checked (2026-10-27), each lost fight
+    /// matched a drop in reactor HP (110 of 110 fights), and the two players' lists were
+    /// opposite fight for fight. Values aren't checked; see `known_result`.
     pub fn fight_results(&self) -> Option<&[String]> {
         self.player_round_records
             .player_round_record
             .iter()
             .map(|r| r.player_data.round_fight_result.results.as_slice())
-            .find(|results| !results.is_empty())
+            .filter(|results| !results.is_empty())
+            .max_by_key(|results| results.len())
     }
 
     /// Whether the player conceded during the last round's deployment (`PAD_GiveUp` before
@@ -682,6 +733,62 @@ impl PlayerRecord {
 impl BattleRecord {
     pub(crate) fn version_number(&self) -> u32 {
         self.version.trim().parse().unwrap_or(0)
+    }
+
+    /// From `EQUIPMENT_SLOTS_FROM`, turn item slots into item IDs, so that everything after
+    /// parsing reads item IDs as in older replays. A unit's slot is looked up in its own
+    /// round's list. The slot a `PAD_UseEquipment` fills is new that round: it first appears
+    /// in the next round's list. A slot that can't be looked up is dropped; the item used in
+    /// the last round, which no later list records, is lost that way.
+    pub(crate) fn resolve_equipment_slots(&mut self) {
+        if self.version_number() < EQUIPMENT_SLOTS_FROM {
+            return;
+        }
+        for player in &mut self.player_records.player_record {
+            let records = &mut player.player_round_records.player_round_record;
+            let lists: BTreeMap<u32, BTreeMap<String, String>> = records
+                .iter()
+                .filter_map(|r| {
+                    let list = r
+                        .player_data
+                        .equipment_datas
+                        .by_slot()
+                        .into_iter()
+                        .map(|(slot, id)| (slot.to_owned(), id.to_owned()))
+                        .collect();
+                    Some((r.round.trim().parse().ok()?, list))
+                })
+                .collect();
+            for record in records.iter_mut() {
+                let round: Option<u32> = record.round.trim().parse().ok();
+                let this = round.and_then(|r| lists.get(&r));
+                let next = round
+                    .and_then(|r| r.checked_add(1))
+                    .and_then(|r| lists.get(&r));
+                for unit in &mut record.player_data.units.new_unit_data {
+                    unit.equipments.equipment.retain_mut(|item| {
+                        match this.and_then(|list| list.get(item.data.trim())) {
+                            Some(id) => {
+                                item.data = id.clone();
+                                true
+                            }
+                            None => false,
+                        }
+                    });
+                }
+                for action in &mut record.action_records.match_action_data {
+                    let Some(slot) = action.eidx.as_deref().map(str::trim) else {
+                        continue;
+                    };
+                    if action.equipment_id.is_none() {
+                        action.equipment_id = next
+                            .and_then(|list| list.get(slot))
+                            .or_else(|| this.and_then(|list| list.get(slot)))
+                            .cloned();
+                    }
+                }
+            }
+        }
     }
 
     /// Whether the last recorded round's fight happened. It didn't when a player conceded
@@ -1005,5 +1112,97 @@ impl UnitEquipments {
         std::iter::once(legacy_id)
             .chain(self.equipment.iter().map(|e| e.data.as_str()))
             .filter(|id| !id.is_empty() && *id != "0")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> BattleRecord {
+        BattleRecord::new_from_file(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures")
+                .join(name),
+            false,
+        )
+        .unwrap()
+    }
+
+    fn slots(items: &[(&str, &str)]) -> EquipmentDatas {
+        EquipmentDatas {
+            equipment_data: items
+                .iter()
+                .map(|(index, id)| EquipmentData {
+                    id: (*id).into(),
+                    index: (*index).into(),
+                })
+                .collect(),
+        }
+    }
+
+    /// From 2409 a unit's item is a slot in its round's item list, and `PAD_UseEquipment` names
+    /// the slot it fills, which the next round's list holds. Slot 0 is an item, not "none".
+    #[test]
+    fn test_item_slots_resolve_to_item_ids() {
+        let mut record = fixture("battle_record_2340.xml");
+        record.version = "2409".into();
+        let records = &mut record.player_records.player_record[0]
+            .player_round_records
+            .player_round_record;
+        let (two, three) = {
+            let at = |n: &str| records.iter().position(|r| r.round.trim() == n).unwrap();
+            (at("2"), at("3"))
+        };
+        records[two].player_data.equipment_datas = slots(&[("0", "13030009"), ("1", "13030001")]);
+        records[three].player_data.equipment_datas =
+            slots(&[("0", "13030009"), ("1", "13030001"), ("2", "13030523")]);
+        let units = &mut records[two].player_data.units.new_unit_data;
+        assert!(units.len() >= 3);
+        for (unit, slot) in units.iter_mut().zip(["0", "1", "7"]) {
+            unit.equipment_id = String::new();
+            unit.equipments.equipment = vec![UnitEquipment { data: slot.into() }];
+        }
+        let action = &mut records[two].action_records.match_action_data[0];
+        action.equipment_id = None;
+        action.eidx = Some("2".into());
+
+        record.resolve_equipment_slots();
+        let round = &record.player_records.player_record[0]
+            .player_round_records
+            .player_round_record[two];
+        let items: Vec<Vec<&str>> = round.player_data.units.new_unit_data[..3]
+            .iter()
+            .map(|u| u.equipments.ids(&u.equipment_id).collect())
+            .collect();
+        // Slot 7 isn't in the list: dropped rather than read as an item ID.
+        assert_eq!(items, vec![vec!["13030009"], vec!["13030001"], vec![]]);
+        assert_eq!(
+            round.action_records.match_action_data[0]
+                .equipment_id
+                .as_deref(),
+            Some("13030523")
+        );
+
+        // Older replays keep their item IDs as written.
+        let mut old = fixture("battle_record_2340.xml");
+        let unit = &mut old.player_records.player_record[0]
+            .player_round_records
+            .player_round_record[two]
+            .player_data
+            .units
+            .new_unit_data[0];
+        unit.equipments.equipment = vec![UnitEquipment {
+            data: "13030010".into(),
+        }];
+        old.resolve_equipment_slots();
+        let unit = &old.player_records.player_record[0]
+            .player_round_records
+            .player_round_record[two]
+            .player_data
+            .units
+            .new_unit_data[0];
+        assert_eq!(unit.equipments.equipment[0].data, "13030010");
     }
 }

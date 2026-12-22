@@ -2,7 +2,7 @@
 //! replays always pass them, and a hand-edited one usually breaks at least one. See
 //! docs/upload-trust.md.
 
-use super::battle_record::{known_result, FIGHT_RESULTS_LISTED_FROM};
+use super::battle_record::{known_result, FIGHT_RESULTS_LISTED_FROM, LAST_FIGHT_UNLISTED_FROM};
 use super::game_data::{xp_to_next_level, XP_TABLE_VERIFIED_THROUGH};
 use super::names::{GameNames, NameKind};
 use super::{BattleRecord, Unit};
@@ -232,6 +232,7 @@ impl BattleRecord {
     fn result_problems(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
         let players = &self.player_records.player_record;
+        let last_unlisted = self.version_number() >= LAST_FIGHT_UNLISTED_FROM;
         let mut lists = Vec::new();
         for player in players {
             let results = player.fight_results().unwrap_or_default();
@@ -242,7 +243,10 @@ impl BattleRecord {
             } else {
                 fights
             };
-            if results.len() != fought && fought > 0 {
+            // From 2409 the last record lists the fights before its round, which leaves out
+            // the last round's fight when it happened.
+            let listed = if last_unlisted { fights } else { fought };
+            if results.len() != listed && listed > 0 {
                 problems.push(problem(
                     "fight-results",
                     format!(
@@ -251,6 +255,25 @@ impl BattleRecord {
                         results.len()
                     ),
                 ));
+            }
+            if last_unlisted {
+                // Each record lists the fights before its round: the start of the full list.
+                for record in &player.player_round_records.player_round_record {
+                    let list = &record.player_data.round_fight_result.results;
+                    let round: Option<usize> = record.round.trim().parse().ok();
+                    let expected = round.map(|r| r.saturating_sub(1));
+                    if !results.starts_with(list) || expected.is_some_and(|n| list.len() != n) {
+                        problems.push(problem(
+                            "fight-results",
+                            format!(
+                                "{} lists {} fight results in round {}, not the fights before it",
+                                player.name,
+                                list.len(),
+                                record.round.trim()
+                            ),
+                        ));
+                    }
+                }
             }
             if let Some(bad) = results.iter().find(|r| known_result(r).is_none()) {
                 problems.push(problem(
@@ -475,6 +498,73 @@ mod tests {
         assert_eq!(other.trim(), "Win");
         set(&mut early, winner, lost, "Deuce");
         assert!(early.validate().iter().any(|p| p.code == "fight-results"));
+    }
+
+    /// A 2340 replay reshaped the way game 2.2.0 (2409) writes results: each round's record
+    /// lists only the fights before it. The last fight's result is then in no list.
+    fn as_2409(mut record: BattleRecord) -> BattleRecord {
+        record.version = "2409".into();
+        for player in &mut record.player_records.player_record {
+            for round in &mut player.player_round_records.player_round_record {
+                let before = round
+                    .round
+                    .trim()
+                    .parse::<usize>()
+                    .unwrap()
+                    .saturating_sub(1);
+                round
+                    .player_data
+                    .round_fight_result
+                    .results
+                    .truncate(before);
+            }
+        }
+        record
+    }
+
+    /// From 2409 the last fight's result isn't listed: the lists pass, and the match isn't
+    /// settled from the replay alone.
+    #[test]
+    fn test_2409_lists_leave_out_the_last_fight() {
+        let original = fixture("battle_record_2340.xml");
+        assert!(original.results_settled());
+        let full = original.player_records.player_record[0]
+            .fight_results()
+            .unwrap()
+            .to_vec();
+
+        let reshaped = as_2409(fixture("battle_record_2340.xml"));
+        assert!(reshaped.validate().is_empty(), "{:?}", reshaped.validate());
+        let listed = reshaped.player_records.player_record[0]
+            .fight_results()
+            .unwrap();
+        assert_eq!(listed, &full[..full.len() - 1]);
+        assert_eq!(reshaped.match_results(), vec![None, None]);
+        assert!(!reshaped.results_settled());
+
+        // A record whose list isn't the start of the full one, or is one fight long, is flagged.
+        let mut edited = as_2409(fixture("battle_record_2340.xml"));
+        let record = edited.player_records.player_record[0]
+            .player_round_records
+            .player_round_record
+            .iter_mut()
+            .find(|r| r.round.trim() == "3")
+            .unwrap();
+        let first = &mut record.player_data.round_fight_result.results[0];
+        *first = if first.trim() == "Win" { "Lose" } else { "Win" }.into();
+        assert!(edited.validate().iter().any(|p| p.code == "fight-results"));
+
+        let mut long = as_2409(fixture("battle_record_2340.xml"));
+        let records = &mut long.player_records.player_record[1]
+            .player_round_records
+            .player_round_record;
+        let last = records.len() - 1;
+        records[last]
+            .player_data
+            .round_fight_result
+            .results
+            .push(full[full.len() - 1].clone());
+        assert!(long.validate().iter().any(|p| p.code == "fight-results"));
     }
 
     /// The red team's forgery (2026-10-27): the loser of a 2340 match flips every listed result
