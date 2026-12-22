@@ -694,10 +694,35 @@ impl BattleRecord {
             .any(PlayerRecord::gave_up_deploying)
     }
 
+    /// Whether a two-player match from version 2340 on ended with a concession during its last
+    /// fight. The player who conceded is listed "Lose" for that fight and the other "Deuce": the
+    /// fight never finished. Battle 20261217--67703765 reads this way, and the game's log for it
+    /// records the opponent giving up with the other player the winner.
+    pub fn conceded_during_last_fight(&self) -> bool {
+        if self.version_number() < FIGHT_RESULTS_LISTED_FROM {
+            return false;
+        }
+        let last: Vec<Option<&'static str>> = self
+            .player_records
+            .player_record
+            .iter()
+            .map(|p| {
+                let last = p.last_round()?;
+                known_result(p.fight_results()?.get(last.checked_sub(1)? as usize)?)
+            })
+            .collect();
+        matches!(
+            last.as_slice(),
+            [Some("Lose"), Some("Deuce")] | [Some("Deuce"), Some("Lose")]
+        )
+    }
+
     /// Each player's match result, in `player_records` order: `Some(true)` won, `Some(false)`
     /// lost, `None` unknown (a draw, an unknown value, or nothing to judge by).
     ///
     /// - A player who conceded during deployment lost, and everyone else won.
+    /// - A two-player match that ended with a concession during the last fight: the player
+    ///   listed "Deuce" for it won (`conceded_during_last_fight`).
     /// - From version 2340: the listed result of the last fight that happened.
     /// - Before: the last record's `pre_round_fight_result`, which is the result of the fight
     ///   before the last round. The match is judged by it, as it always has been here. A last
@@ -711,6 +736,7 @@ impl BattleRecord {
                 .collect();
         }
         let version = self.version_number();
+        let conceded_fighting = self.conceded_during_last_fight();
         players
             .iter()
             .map(|p| {
@@ -720,6 +746,7 @@ impl BattleRecord {
                     return match known_result(result)? {
                         "Win" => Some(true),
                         "Lose" => Some(false),
+                        "Deuce" if conceded_fighting => Some(true),
                         _ => None,
                     };
                 }

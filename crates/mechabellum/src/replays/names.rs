@@ -94,6 +94,23 @@ impl GameNames {
         NAMES.get_or_init(|| serde_json::from_str(BUNDLED).expect("bundled names.json is valid"))
     }
 
+    /// Copy in every ID an older table names and this one doesn't, so replays from before a
+    /// patch that removed content still resolve. Names this table already has win: the game's
+    /// current wording replaces the old one. Returns how many entries were copied.
+    pub fn keep_removed(&mut self, older: &GameNames) -> usize {
+        let mut kept = 0;
+        for (category, ids) in &older.categories {
+            let current = self.categories.entry(category.clone()).or_default();
+            for (id, name) in ids {
+                if !current.contains_key(id) {
+                    current.insert(*id, name.clone());
+                    kept += 1;
+                }
+            }
+        }
+        kept
+    }
+
     /// Every ID of this kind that has a name.
     pub fn ids(&self, kind: NameKind) -> std::collections::BTreeSet<u64> {
         self.categories
@@ -280,6 +297,61 @@ mod tests {
         let names = GameNames::extract_from_assets(&b, 1);
         assert_eq!(names.resolve(NameKind::Unit, 30), Some("Void Eye"));
     }
+
+    #[test]
+    fn test_keep_removed() {
+        let table = |version: u32, entries: &[(&str, u64, &str)]| {
+            let mut names = GameNames {
+                version,
+                ..Default::default()
+            };
+            for (category, id, name) in entries {
+                names
+                    .categories
+                    .entry((*category).to_owned())
+                    .or_default()
+                    .insert(*id, (*name).to_owned());
+            }
+            names
+        };
+        let older = table(
+            1,
+            &[
+                ("EquipmentData", 13030023, "Secondary Heavy Armor"),
+                ("EquipmentData", 13030025, "Improved Laser Sight"),
+                ("UnitReinforceData", 109235, "Rhino"),
+            ],
+        );
+        let mut newer = table(
+            2,
+            &[
+                ("EquipmentData", 13030023, "Basic Heavy Armor"),
+                ("EquipmentData", 13030039, "Vanguard Module"),
+            ],
+        );
+        assert_eq!(newer.keep_removed(&older), 2);
+        assert_eq!(newer.version, 2);
+        // The current name wins over the old one.
+        assert_eq!(
+            newer.resolve(NameKind::Equipment, 13030023),
+            Some("Basic Heavy Armor")
+        );
+        // Removed content keeps its old name, in its own category.
+        assert_eq!(
+            newer.resolve(NameKind::Equipment, 13030025),
+            Some("Improved Laser Sight")
+        );
+        assert_eq!(
+            newer.category_of(NameKind::Card, 109235),
+            Some("UnitReinforceData")
+        );
+        assert_eq!(
+            newer.resolve(NameKind::Equipment, 13030039),
+            Some("Vanguard Module")
+        );
+        // A second merge copies nothing.
+        assert_eq!(newer.keep_removed(&older), 0);
+    }
 }
 
 #[cfg(test)]
@@ -310,7 +382,7 @@ mod display_name_tests {
         );
         assert_eq!(
             Item::from_str("13030022").unwrap().display_name(),
-            "Secondary Fire Control System"
+            "Basic Fire Control System"
         );
     }
 }

@@ -96,6 +96,10 @@ pub struct UnitArt {
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ArtManifest {
     pub format: u32,
+    /// Version of the name table the manifest was built from: it decides which items and
+    /// cards get art, so a newer table means extracting again.
+    #[serde(default)]
+    pub names_version: u32,
     pub units: BTreeMap<u32, UnitArt>,
     pub techs: BTreeMap<u64, String>,
     pub specialists: BTreeMap<u64, String>,
@@ -113,7 +117,9 @@ impl ArtManifest {
         let manifest: ArtManifest =
             serde_json::from_str(&std::fs::read_to_string(art_dir.join("manifest.json")).ok()?)
                 .ok()?;
-        (manifest.format == MANIFEST_FORMAT).then_some(manifest)
+        (manifest.format == MANIFEST_FORMAT
+            && manifest.names_version == GameNames::bundled().version)
+            .then_some(manifest)
     }
 }
 
@@ -309,6 +315,7 @@ pub fn extract(
     let names = GameNames::bundled();
     let mut manifest = ArtManifest {
         format: MANIFEST_FORMAT,
+        names_version: names.version,
         ..Default::default()
     };
     for &id in &names.ids(NameKind::Unit) {

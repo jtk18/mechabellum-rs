@@ -309,7 +309,16 @@ impl BattleRecord {
                         | (Some("Deuce"), Some("Deuce"))
                 )
             };
-            if let Some(n) = a.iter().zip(b.iter()).position(|(x, y)| !opposite(x, y)) {
+            // A concession during the last fight lists it "Lose" for the player who gave up
+            // and "Deuce" for the other, and only the last fight may read that way.
+            let pairs = a.len().min(b.len());
+            let unfinished = |n: usize| n + 1 == pairs && self.conceded_during_last_fight();
+            if let Some(n) = a
+                .iter()
+                .zip(b.iter())
+                .enumerate()
+                .position(|(n, (x, y))| !opposite(x, y) && !unfinished(n))
+            {
                 problems.push(problem(
                     "fight-results",
                     format!("the players' results for fight {} don't oppose", n + 1),
@@ -412,6 +421,60 @@ mod tests {
             }
         }
         assert!(drawn.validate().is_empty(), "{:?}", drawn.validate());
+    }
+
+    /// A player who gives up during the last fight is listed "Lose" for it and the winner
+    /// "Deuce" (battle 20261217--67703765, a concession in the game's log). The winner still
+    /// counts as the winner; "Lose" against "Deuce" anywhere else is flagged.
+    #[test]
+    fn test_a_concession_during_the_last_fight_is_accepted() {
+        let original = fixture("battle_record_2340.xml");
+        let results = original.match_results();
+        let winner = results.iter().position(|r| *r == Some(true)).unwrap();
+        let fights = original.player_records.player_record[winner]
+            .fight_results()
+            .unwrap()
+            .len();
+        let set = |record: &mut BattleRecord, player: usize, fight: usize, value: &str| {
+            for round in &mut record.player_records.player_record[player]
+                .player_round_records
+                .player_round_record
+            {
+                if let Some(result) = round.player_data.round_fight_result.results.get_mut(fight) {
+                    *result = value.into();
+                }
+            }
+        };
+
+        let mut conceded = fixture("battle_record_2340.xml");
+        set(&mut conceded, winner, fights - 1, "Deuce");
+        assert!(conceded.conceded_during_last_fight());
+        assert!(conceded.validate().is_empty(), "{:?}", conceded.validate());
+        assert_eq!(conceded.match_results(), results);
+        assert!(conceded.results_settled());
+
+        // "Win" against "Deuce" in the last fight is still flagged.
+        let mut odd = fixture("battle_record_2340.xml");
+        set(&mut odd, 1 - winner, fights - 1, "Deuce");
+        assert!(!odd.conceded_during_last_fight());
+        assert!(odd.validate().iter().any(|p| p.code == "fight-results"));
+
+        // An earlier fight can't read "Lose" against "Deuce": that fight finished.
+        let mut early = fixture("battle_record_2340.xml");
+        let lost = early.player_records.player_record[1 - winner]
+            .fight_results()
+            .unwrap()
+            .iter()
+            .position(|r| r.trim() == "Lose")
+            .unwrap();
+        assert!(lost + 1 < fights);
+        let other = early.player_records.player_record[winner]
+            .fight_results()
+            .unwrap()[lost]
+            .clone();
+        assert_eq!(other.trim(), "Win");
+        set(&mut early, winner, lost, "Deuce");
+        assert!(early.validate().iter().any(|p| p.code == "fight-results"));
     }
 
     /// The red team's forgery (2026-10-27): the loser of a 2340 match flips every listed result

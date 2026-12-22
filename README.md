@@ -48,8 +48,9 @@ cargo run -p mechabellum --bin replay-parse -- gen-names --game-dir "<Steam>/ste
 replay folder unless you have another copy of those replays.
 
 Names come from the game's own localization table (`Mechabellum_Data/resources.assets`), written to
-`crates/mechabellum/data/names.json`. The hand-written enums keep covering content that has since
-been removed from the game, so older replays still resolve.
+`crates/mechabellum/data/names.json`. Content the game has since removed still resolves for older
+replays: `gen-names` keeps every ID the table already named that the game no longer does (`--fresh`
+writes only what the installed game names), and the hand-written enums cover older content still.
 
 ## Server
 

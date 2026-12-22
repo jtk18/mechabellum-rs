@@ -51,5 +51,9 @@ pub enum Command {
         /// Where to write the table
         #[arg(short, long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/data/names.json"))]
         output: PathBuf,
+        /// Write only what the installed game names. By default the IDs a table already at
+        /// `output` names and the game no longer does are kept, so older replays still resolve.
+        #[arg(long)]
+        fresh: bool,
     },
 }

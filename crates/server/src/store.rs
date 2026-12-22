@@ -228,8 +228,9 @@ CREATE TABLE IF NOT EXISTS ingested_files (
 /// need fights from the first; a pre-2340 result needs the round before the last; matches that
 /// don't say who won (`matches.settled`) leave the stats. 19: a match with no fight recorded
 /// isn't settled either. 20: per-unit added and sold are NULL when the match's are; the rebuild
-/// counts a unit card as at least one unit and only summoning skills as summons.
-const SCHEMA_VERSION: i64 = 20;
+/// counts a unit card as at least one unit and only summoning skills as summons. 21: a 1v1
+/// conceded during its last fight ("Lose" against "Deuce") is won by the player listed "Deuce".
+const SCHEMA_VERSION: i64 = 21;
 
 /// Failed files are retried when the parser changes.
 const PARSER_VERSION: &str = env!("CARGO_PKG_VERSION");

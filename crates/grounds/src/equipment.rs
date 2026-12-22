@@ -1,7 +1,12 @@
 //! The Testing Grounds Tools' Equipment tab: every item, grouped by rank, three per row. Clicking
 //! an item puts it in your inventory (top left); click it there, then a unit, to equip it.
 //!
-//! The catalog lists each of the game's 79 item IDs once. Several names appear more than once
+//! The catalog is the tab as measured on game 2.0 and 2.1 (versions 2324 to 2340), with names
+//! as the game spells them now. Game 2.2.0 (2409) names 152 items: the seven "Improved" ones
+//! (13030025 to 13030028, 13020003, 13130003, 13150003) are gone and 80 are new, so on 2.2.0
+//! the cells after the first removed item don't match the tab until it's measured again.
+//!
+//! The catalog lists each of its 79 item IDs once. Several names appear more than once
 //! (Heavy Armor in ranks 1 and 2, three Dominion Cores), as different IDs. `grounds items-check`
 //! equips cells and reads the IDs back from a replay; `CONFIRMED` lists the ones checked. Among
 //! the 1303xxxx items, rank 1 turned out to hold the *higher* IDs (Heavy Armor 13030013 in rank
@@ -26,12 +31,12 @@ pub const CATALOG: [&[&[(u32, &str)]]; 4] = [
         &[
             (13030018, "Amplifying Core"),
             (13030020, "Dominion Core"),
-            (13030021, "Secondary Laser Sight"),
+            (13030021, "Basic Laser Sight"),
         ],
         &[
-            (13030022, "Secondary Fire Control System"),
-            (13030023, "Secondary Heavy Armor"),
-            (13030024, "Small Amplifying Core"),
+            (13030022, "Basic Fire Control System"),
+            (13030023, "Basic Heavy Armor"),
+            (13030024, "Basic Amplifying Core"),
         ],
         &[
             (13030029, "Dominion Core"),
@@ -79,7 +84,7 @@ pub const CATALOG: [&[&[(u32, &str)]]; 4] = [
         ],
         &[
             (1305010, "Advanced Guidance Radar"),
-            (1305014, "High-Incendiary Ammunition"),
+            (1305014, "High-Incendiary Ammo"),
             (1307002, "Super Barrier"),
         ],
         &[
@@ -102,13 +107,13 @@ pub const CATALOG: [&[&[(u32, &str)]]; 4] = [
     &[
         &[
             (13030007, "Amplifying Core"),
-            (13030009, "Small Amplifying Core"),
+            (13030009, "Basic Amplifying Core"),
             (13030010, "Dominion Core"),
         ],
         &[
-            (13030521, "Secondary Laser Sight"),
-            (13030522, "Secondary Fire Control System"),
-            (13030523, "Secondary Heavy Armor"),
+            (13030521, "Basic Laser Sight"),
+            (13030522, "Basic Fire Control System"),
+            (13030523, "Basic Heavy Armor"),
         ],
         &[
             (1305001, "Charged Ammo"),
@@ -235,12 +240,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_catalog_covers_every_item_once() {
+    fn test_catalog_lists_known_items_once() {
         let names = mechabellum::GameNames::bundled();
         let all = names.ids(mechabellum::NameKind::Equipment);
         let cells = cells();
         assert_eq!(cells.len(), 79);
-        assert_eq!(cells.len(), all.len());
         for c in &cells {
             assert!(all.contains(&u64::from(c.id)), "{} {}", c.id, c.name);
             assert_eq!(

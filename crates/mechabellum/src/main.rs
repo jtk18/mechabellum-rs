@@ -111,14 +111,27 @@ fn main() {
         return;
     }
 
-    if let Some(Command::GenNames { game_dir, output }) = args.command {
-        let names =
+    if let Some(Command::GenNames {
+        game_dir,
+        output,
+        fresh,
+    }) = args.command
+    {
+        let mut names =
             GameNames::extract_from_install(&game_dir).expect("Unable to read game install");
-        let count: usize = names.categories.values().map(|ids| ids.len()).sum();
+        let extracted: usize = names.categories.values().map(|ids| ids.len()).sum();
+        let kept = match fs::read_to_string(&output) {
+            Ok(old) if !fresh => {
+                let old: GameNames = serde_json::from_str(&old)
+                    .expect("The existing names file isn't a names table");
+                names.keep_removed(&old)
+            }
+            _ => 0,
+        };
         let json = serde_json::to_string_pretty(&names).expect("Unable to serialize names");
         fs::write(&output, json).expect("Unable to write names file");
         println!(
-            "Wrote {count} names from version {} to {}",
+            "Wrote {extracted} names from version {} to {}, plus {kept} kept from the table there before",
             names.version,
             output.display()
         );

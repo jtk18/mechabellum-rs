@@ -228,6 +228,22 @@ Commit each step once it's verified.
       2026-09-29 on both halves, within 0.3 squares. A Missile Interceptor is used up stopping a
       missile, so verify reports its absence as a note.
 
+## Game 2.2.0 (Season 10, 2026-12-17)
+
+25. **Measure the Equipment tab again** (`grounds items-check`). 2.2.0 names 152 items against
+    the catalog's 79: seven "Improved" items are gone and 80 are new (many arrived in 2.1, when
+    the name table wasn't regenerated). Until then `grounds` puts the wrong item on a unit for
+    any cell after the first removed one.
+26. **Check `grounds enter` and the other screens on 2.2.0** (`grounds shot`, `grounds which`):
+    2.1.0 moved the main menu once already.
+27. **Three units the rebuild misses** in 2386 replays (the control: 667 of 670 rounds exact,
+    3 of 10,283 units wrong). Battle 20261217--67702986, round 9: a Fire Badger appears with no
+    action that explains it. 20261217--67701823, round 5: a rebuilt Scorpion isn't there.
+    20261205--67196260, round 5: a unit rebuilt as a Crawler is a Rhino.
+28. **Battle 20261217--67692993 ends "Deuce" for both** in its last fight, with no game log left
+    to say how it ended, so it counts toward nothing. If it's a concession too, the rule in
+    `BattleRecord::conceded_during_last_fight` (a "Lose" against a "Deuce") doesn't cover it.
+
 ## Housekeeping
 
 23. ~~Delete the merged `version-compat` and `workspace` branches~~ Done 2026-10-02, locally and on GitHub.
