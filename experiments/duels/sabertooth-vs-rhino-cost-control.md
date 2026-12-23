@@ -4,8 +4,8 @@
 Specialist, which lowers every unit's attack and HP. In a ranked match the Rhino won from
 about 10 squares away. How far back must the Rhino start for the Sabertooth to win?
 
-**Method.** The Rhino moves back two squares at a time, from 7 squares apart (center to
-center) to 33, on the same lane as the Sabertooth. See [docs/duels.md](../../docs/duels.md).
+**Method.** The Rhino moves back a square at a time, from 5 squares apart (center to center,
+the closest two sides can start) to 21, on the same lane as the Sabertooth. See [docs/duels.md](../../docs/duels.md).
 
 **Controls.**
 
@@ -20,13 +20,13 @@ lists the distances but the fights can't run. Cost Control's percentages show in
 tooltip; note them here with the game version when the sweep is run.
 
 ```text
-[sweep move=north from=7 to=33 step=2 repeats=1]
+[sweep move=north from=5 to=21 step=1 repeats=1]
 [board map="Railway Town" round=2]
 [side name="Sabertooth" half=south]
-[unit=Sabertooth at=-7.5,-3.5 level=2]
+[unit=Sabertooth at=-7.5,-2.5 level=2]
 [/side]
 [side name="Rhino" half=north specialists="Cost Control Specialist"]
-[unit=Rhino at=-7.5,3.5 level=2]
+[unit=Rhino at=-7.5,2.5 level=2]
 [/side]
 [/board]
 ```

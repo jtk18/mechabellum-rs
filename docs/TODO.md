@@ -234,8 +234,12 @@ Commit each step once it's verified.
     the catalog's 79: seven "Improved" items are gone and 80 are new (many arrived in 2.1, when
     the name table wasn't regenerated). Until then `grounds` puts the wrong item on a unit for
     any cell after the first removed one.
-26. **Check `grounds enter` and the other screens on 2.2.0** (`grounds shot`, `grounds which`):
-    2.1.0 moved the main menu once already.
+26. ~~Check `grounds enter` and the other screens on 2.2.0~~ Done 2026-12-22 on macOS: `enter`,
+    `verify` and `sweep` work from the main menu, and the Tools panel and Upgrade button are
+    where they were. Two things were found and fixed in passing: the level-up clicked the
+    Tools button blind, and when the panel was already open the click bought a unit from the
+    Squad list (a Wasp, which then took the Upgrade meant for a Rhino); and Testing Grounds'
+    front edge is now a square from the middle, as in ranked, not two (docs/testing-grounds.md).
 27. **Three units the rebuild misses** in 2386 replays (the control: 667 of 670 rounds exact,
     3 of 10,283 units wrong). Battle 20261217--67702986, round 9: a Fire Badger appears with no
     action that explains it. 20261217--67701823, round 5: a rebuilt Scorpion isn't there.
@@ -264,12 +268,19 @@ Commit each step once it's verified.
     both sides (the north half is the Bot's), then drop `setup::leave_out_research`'s blanket
     removal and `sweep::not_ready`. Until then the Cost Control sweep in `experiments/duels/`
     can't run; its no-specialist control can.
-32. **Check a 2.2.0 Testing Grounds replay still holds the round after the fight.** A sweep reads
-    the fight's result and HP from it (`sweep::last_fight`); 2369's did. If 2409's doesn't, the
-    winner reads "unknown".
+32. ~~Check a 2.2.0 Testing Grounds replay still holds the round after the fight~~ Done
+    2026-12-22: it does. Testing Grounds saves once the next round has begun, so the last round
+    record lists the fight (`sweep::tests::test_last_fight_2409`, a 2409 fixture). Its winner
+    agreed with the game log's `R<n> : [0] Score:… / AliveMechCount:…` lines in both fights
+    checked (one won by each side). (`replay-parse board` counts fewer rounds than the replay's records hold; that's
+    misleading but not wrong for the sweep.)
 33. **Re-measure what the sweep's controls assume:** that the south and north halves fight
     alike (the swapped control), and whether the same board in the same round always fights the
     same way (repeats, by the `round` column).
+34. **One sweep stalled once** (2026-12-22, macOS): fight 2 of a session placed the Sabertooth,
+    then nothing happened in the game for 6 minutes (no match action in the log) until the run
+    was stopped. It hasn't recurred in the sessions since. If it does, sample the `grounds`
+    process (`sample <pid> 5`) to see where it waits.
 
 ## Housekeeping
 

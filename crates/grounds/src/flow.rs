@@ -168,7 +168,7 @@ pub fn leave_to_lobby(game: &mut Game) -> Result<()> {
 /// Remove every unit on the side being edited.
 fn clear_side(game: &mut Game) -> Result<()> {
     game.right_click(ui::NEUTRAL, 400);
-    game.click(ui::TOOLS, 1300);
+    crate::setup::open_tools(game)?;
     game.click(TOOLS_CLEAR_ALL, 900);
     game.click(CLEAR_CONFIRM, 900);
     game.click(ui::TOOLS_CLOSE_LEFT, 500);

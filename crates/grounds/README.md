@@ -69,8 +69,9 @@ never presses Play: each step of the way first checks which screen the game show
 | Buildings, devices | The Squad tab's Building tiles and Devices row |
 | Research, specialists | Not yet (below) |
 
-Testing Grounds' zone is a square smaller at the front and the sides than a ranked game's, so a
-unit on the very front line moves back a square; `verify` lists those as notes, not mismatches.
+Testing Grounds' zone is a square smaller at the sides than a ranked game's, so a unit flush
+with a side moves in a square; `verify` lists those as notes, not mismatches. At the front it
+reaches as far as a ranked game's, a square from the middle (game 2.2.0).
 
 A round of a real match often holds more than Testing Grounds can reproduce. The desktop app and
 `grounds replay` set up what they can and list the rest under "left out": a map Testing Grounds
@@ -109,6 +110,11 @@ The details, measurements and checks are in [docs/testing-grounds.md](../../docs
 - **macOS:** `enter`, `place` and `verify` on Railway Town and its Dusk version, the mouse-move
   stop, and the desktop app's panel on a ranked round (November 2026, game 2.1.0). `calibrate`,
   `replay` and the other maps haven't been run on a Mac yet.
+- **macOS, game 2.2.0 (December 2026):** `sweep` on Railway Town, a 17-distance sweep and its
+  repeats, each fight checked against its replay: unit levels, clearing the board between
+  fights, and the front edge a square from the middle. Research, specialists and the Equipment
+  tab aren't set up by it yet. The result, a level 2 Sabertooth against a level 2 Rhino, is in
+  [experiments/duels/sabertooth-vs-rhino.md](../../experiments/duels/sabertooth-vs-rhino.md).
 - The Windows build hasn't been compiled since the macOS driver arrived, nor the stop and the
   panel run there.
 

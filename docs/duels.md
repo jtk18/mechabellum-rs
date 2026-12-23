@@ -14,13 +14,13 @@ An experiment is a text or markdown file holding a `[sweep]` line and a board co
 ([board-code.md](board-code.md)). Anything else in the file is notes for people.
 
 ```text
-[sweep move=north from=7 to=33 step=2 repeats=1]
+[sweep move=north from=5 to=21 step=1 repeats=1]
 [board map="Railway Town" round=2]
 [side name="Sabertooth" half=south]
-[unit=Sabertooth at=-7.5,-3.5 level=2]
+[unit=Sabertooth at=-7.5,-2.5 level=2]
 [/side]
 [side name="Rhino" half=north]
-[unit=Rhino at=-7.5,3.5 level=2]
+[unit=Rhino at=-7.5,2.5 level=2]
 [/side]
 [/board]
 ```
@@ -35,13 +35,14 @@ The `[sweep]` line says which side moves and which distances to fight:
 | `repeats` | Fights at each distance, 1 to 50. Default 1. `--repeats N` on the command line overrides it. |
 
 **Distance** is measured along the board, center to center, between each side's unit nearest
-the middle. In the example the Sabertooth's center is 3.5 squares south of the middle and the
-Rhino's 3.5 north, so they start 7 squares apart; both are 3 squares deep, so that leaves 4
-squares between their edges. The results give both figures. The board's own distance must be a
+the middle. In the example the Sabertooth's center is 2.5 squares south of the middle and the
+Rhino's 2.5 north, so they start 5 squares apart; both are 3 squares deep, so that leaves 2
+squares between their edges. That is as close as two sides can start: neither may reach within
+a square of the middle. The results give both figures. The board's own distance must be a
 whole number of squares from the sweep's distances.
 
 A distance is skipped, with the reason given, when it would put a unit outside the Testing
-Grounds deployment zone (from 2 to 31 squares from the middle, from round 2) or on top of a
+Grounds deployment zone (from 1 to 31 squares from the middle, from round 2) or on top of a
 tower or another unit. Run `--plan` to see which distances fit before fighting.
 
 ## What can be set
@@ -71,8 +72,9 @@ target/release/grounds sweep experiments/duels/sabertooth-vs-rhino.md
 ```
 
 Start the game first; `grounds` finds its way into Testing Grounds on the board's map from the
-main menu, the lobby or a round. Every 15 fights it starts a fresh session. Game 2.2.0 may have
-moved the menus `grounds` clicks through; that hasn't been checked yet (docs/TODO.md, item 26).
+main menu, the lobby or a round. Every 15 fights it starts a fresh session. On game 2.2.0 it
+was checked on macOS (2026-12-22). The camera drifts a little with each fight, so every fight in
+a session lines up against the view of the fresh board, where placements land exactly.
 
 Results go to `results/<file name>/<date>-<system>/` beside the experiment file, or `--out DIR`:
 

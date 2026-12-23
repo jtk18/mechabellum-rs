@@ -48,6 +48,10 @@ pub struct SetUp {
     pub board: Board,
     /// What was left out and why, one line each.
     pub left_out: Vec<String>,
+    /// Each half's empty view (south, north) from just after clearing the fresh board, where
+    /// placements land exactly. The camera drifts with each fight, and a view taken after one
+    /// has drifted with it, so later rounds of the same session line up against this one.
+    pub reference: (image::RgbImage, image::RgbImage),
 }
 
 /// What a check found.
@@ -345,7 +349,14 @@ mod driving {
             replays,
             report,
         )?;
-        Ok((game, SetUp { board, left_out }))
+        Ok((
+            game,
+            SetUp {
+                board,
+                left_out,
+                reference,
+            },
+        ))
     }
 
     /// Set up `board` on a clean Testing Grounds board, fight the round, and compare the saved
@@ -394,11 +405,13 @@ mod driving {
             for (u, ((x, y), moved)) in side.units.iter_mut().zip(moves) {
                 if moved > 0.0 {
                     notes.push(format!(
-                        "{}{} at {:.1},{:.1} was moved {moved:.1} squares, to clear Testing Grounds' edges (2 from the middle, 29 across) or a unit moved in its way",
+                        "{}{} at {:.1},{:.1} was moved {moved:.1} squares, to clear Testing Grounds' edges ({} from the middle, {} across) or a unit moved in its way",
                         crate::compare::NOTE,
                         u.name,
                         f64::from(u.x) / 10.0,
-                        f64::from(u.y) / 10.0
+                        f64::from(u.y) / 10.0,
+                        crate::FRONT_EDGE,
+                        crate::SIDE_EDGE
                     ));
                     u.x = (x * 10.0).round() as i32;
                     u.y = (y * 10.0).round() as i32;
@@ -427,8 +440,9 @@ mod driving {
         game.wheel(-60);
     }
 
-    /// Open Testing Grounds Tools (the button toggles, so look first).
-    fn open_tools(game: &mut Game) -> Result<()> {
+    /// Open Testing Grounds Tools. The button toggles, and with the tools open the same spot is
+    /// in the Squad list, where a click buys a unit; so look first, never click it blind.
+    pub(crate) fn open_tools(game: &mut Game) -> Result<()> {
         for _ in 0..3 {
             if crate::tools_open(&game.screenshot()?) {
                 return Ok(());
@@ -614,7 +628,7 @@ mod driving {
             };
             // Research costs supplies, and each side has its own; add plenty.
             if side.units.iter().any(|u| !u.techs.is_empty()) {
-                game.click(ui::TOOLS, 1200);
+                open_tools(game)?;
                 for _ in 0..5 {
                     game.click(ui::TOOLS_SUPPLIES_1000, 300);
                 }
@@ -623,7 +637,7 @@ mod driving {
             // Items wait in an inventory before they're equipped; start this side with it
             // empty, or a leftover would be equipped instead.
             if side.units.iter().any(|u| !u.items.is_empty()) {
-                clear_inventory(game);
+                clear_inventory(game)?;
             }
             report.line(&format!(
                 "{}:",
@@ -717,7 +731,7 @@ mod driving {
                 // Level: select it, then Upgrade in the tools, once per level.
                 if unit.level > 1 {
                     game.click(at, 700);
-                    game.click(ui::TOOLS, 1200);
+                    open_tools(game)?;
                     for _ in 1..unit.level {
                         game.click(ui::TOOLS_UPGRADE, 500);
                     }
@@ -733,7 +747,7 @@ mod driving {
                     game.click(at, 900);
                     game.right_click(ui::NEUTRAL, 600);
                     if crate::inventory_has_item(&game.screenshot()?) {
-                        clear_inventory(game);
+                        clear_inventory(game)?;
                         refused_items.push(id);
                     }
                 }
@@ -745,7 +759,7 @@ mod driving {
                     unit.level,
                     match landed.map(|i| spots[i]) {
                         Some((x, y)) if (x, y) == step.board && step.moved_back > 0.0 => format!(
-                            "moved {:.1} squares, to {x:.1},{y:.1} (Testing Grounds' zone is a square smaller at the front and sides)",
+                            "moved {:.1} squares, to {x:.1},{y:.1} (to stay inside Testing Grounds' zone)",
                             step.moved_back
                         ),
                         Some((x, y))
@@ -841,11 +855,12 @@ mod driving {
     }
 
     /// Empty the item inventory of the side being edited (equipped items stay on their units).
-    pub fn clear_inventory(game: &mut Game) {
+    pub fn clear_inventory(game: &mut Game) -> Result<()> {
         game.right_click(ui::NEUTRAL, 400);
-        game.click(ui::TOOLS, 1200);
+        open_tools(game)?;
         game.click(ui::TOOLS_CLEAR_EQUIPMENT, 800);
         close_tools(game);
+        Ok(())
     }
 
     /// Put an item in your inventory from the tools' Equipment tab, and close the tools.

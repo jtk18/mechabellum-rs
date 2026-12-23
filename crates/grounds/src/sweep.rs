@@ -396,6 +396,7 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
     let mut distances: Vec<i32> = rows.iter().map(|r| r.distance).collect();
     distances.sort_unstable();
     distances.dedup();
+    let at_distances = distances.len();
     let _ = writeln!(
         out,
         "{:>9} {:>6}  {:>12} {:>12} {:>6} {:>8}",
@@ -421,6 +422,7 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
         let verdict = match (s, n, draw) {
             (s, 0, 0) if s > 0 => Some(south.as_str()),
             (0, n, 0) if n > 0 => Some(north.as_str()),
+            (0, 0, d) if d > 0 => Some("draw"),
             (0, 0, 0) => None,
             _ => Some("split"),
         };
@@ -445,7 +447,10 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
         if let Some((_, v)) = verdicts.first() {
             let _ = writeln!(
                 out,
-                "\nThe winner never changes: {v} at every distance fought."
+                "\nThe winner never changes: {v} at every distance with a fight set up as asked \
+                 ({} of {}).",
+                verdicts.len(),
+                at_distances
             );
         }
     } else {
@@ -507,7 +512,8 @@ mod driving {
         }
         let (south, north) = setup::projections(calibrations, setup::board_map(board))?;
         let mut rows = Vec::new();
-        let mut session: Option<crate::driver::Game> = None;
+        // The open session, and its fresh board's view of each half (see `SetUp::reference`).
+        let mut session: Option<(crate::driver::Game, (image::RgbImage, image::RgbImage))> = None;
         let mut fights_in_session = 0;
         let total = trials.len() * sweep.repeats as usize;
         for repeat in 1..=sweep.repeats {
@@ -518,15 +524,17 @@ mod driving {
                     f64::from(trial.distance) / 10.0
                 ));
                 let file = match session.as_mut() {
-                    Some(game) if fights_in_session < FIGHTS_PER_SESSION => {
-                        let reference = flow::clear_both(game)?;
+                    Some((game, reference)) if fights_in_session < FIGHTS_PER_SESSION => {
+                        // Clear, but line up against the session's first view: one taken now
+                        // has drifted with the fights, and would hide the drift.
+                        flow::clear_both(game)?;
                         setup::place(
                             game,
                             &trial.board,
                             &south,
                             &north,
                             None,
-                            Some(&reference),
+                            Some(reference),
                             replays,
                             report,
                         )?;
@@ -539,19 +547,23 @@ mod driving {
                             fresh: true,
                             leave_out: false,
                         };
-                        let (mut game, _) =
+                        let (mut game, set_up) =
                             setup::set_up(&trial.board, calibrations, replays, options, report)?;
                         fights_in_session = 0;
                         let file = flow::run_round_and_save(&mut game, replays)?;
-                        session = Some(game);
+                        session = Some((game, set_up.reference));
                         file
                     }
                 };
                 fights_in_session += 1;
                 let row = read_fight(board, trial, repeat, &file, keep)?;
                 report.line(&format!(
-                    "  {} won{}",
-                    row.winner_name,
+                    "  {}{}",
+                    match row.winner {
+                        "draw" => "a draw".to_owned(),
+                        "unknown" => "no result read".to_owned(),
+                        _ => format!("{} won", row.winner_name),
+                    },
                     if row.differences.is_empty() {
                         String::new()
                     } else {
@@ -653,8 +665,8 @@ mod tests {
         let sweep = Sweep::parse(DUEL).unwrap();
         assert_eq!(not_ready(&board), None);
         let (trials, skipped) = trials(&board, &sweep).unwrap();
-        // 3x3 units: the Rhino's center can go from 3.5 to 29.5 squares from the middle, so with
-        // the Sabertooth at 3.5 the distances run 7 to 33.
+        // 3x3 units: the Rhino's center can go from 2.5 to 29.5 squares from the middle, so with
+        // the Sabertooth at 3.5 the distances 7 to 33 all fit.
         assert_eq!(trials.len(), 14, "{skipped:?}");
         assert!(skipped.is_empty(), "{skipped:?}");
         for t in &trials {
@@ -674,6 +686,17 @@ mod tests {
         assert_eq!(trials.len(), 14);
         assert_eq!(skipped.len(), 1, "{skipped:?}");
         assert!(skipped[0].contains("outside"), "{skipped:?}");
+        // At the front: the Rhino's edge may come to a square from the middle (6 apart), not
+        // onto it (5 apart).
+        let near = Sweep {
+            from: 50,
+            to: 60,
+            step: 10,
+            ..sweep.clone()
+        };
+        let (trials, skipped) = super::trials(&board, &near).unwrap();
+        assert_eq!(trials.iter().map(|t| t.distance).collect::<Vec<_>>(), [60]);
+        assert_eq!(skipped.len(), 1, "{skipped:?}");
         // Distances half a square off the board's own grid can't be reached.
         let half = Sweep {
             from: 75,
@@ -714,6 +737,30 @@ mod tests {
         assert_eq!(outcomes[1].hp_lost, Some(0));
         assert_eq!(winner(&outcomes), "north");
         assert_eq!(last_fight_round(&record), 1);
+    }
+
+    /// Game 2.2.0 (2409): a replay saved after round 2's fight, a level 2 Sabertooth (south)
+    /// against a level 2 Rhino (north) 7 squares apart, which the Sabertooth won. From 2409 a
+    /// round's record lists only the fights before it, but Testing Grounds saves once the next
+    /// round has begun, so the replay's last record (round 3's) lists the fight. Round 1 was
+    /// fought empty to reach round 2, a draw.
+    #[test]
+    fn test_last_fight_2409() {
+        let record = fixture("testing_grounds_2409.xml");
+        assert_eq!(record.version.trim(), "2409");
+        let outcomes = last_fight(&record);
+        assert_eq!(winner(&outcomes), "south");
+        assert_eq!(last_fight_round(&record), 2);
+        let north = outcomes
+            .iter()
+            .find(|o| o.half == Some(Half::North))
+            .unwrap();
+        assert_eq!((north.result.as_str(), north.hp_lost), ("Lose", Some(200)));
+        let south = outcomes
+            .iter()
+            .find(|o| o.half == Some(Half::South))
+            .unwrap();
+        assert_eq!((south.result.as_str(), south.hp_lost), ("Win", Some(0)));
     }
 
     #[test]
@@ -760,6 +807,26 @@ mod tests {
         let text = summary(&board, &rows);
         assert!(
             text.contains("between 9.0 and 11.0 squares: Rhino to Sabertooth"),
+            "{text}"
+        );
+
+        // Only draws at a distance: a draw, not a split.
+        let rows = vec![
+            row(70, "north", false),
+            row(80, "draw", false),
+            row(90, "south", false),
+        ];
+        let text = summary(&board, &rows);
+        assert!(
+            text.contains("7.0 and 8.0 squares: Rhino to draw; between 8.0 and 9.0 squares: draw to Sabertooth"),
+            "{text}"
+        );
+
+        // A distance whose only fight was set up wrong says nothing about the winner.
+        let rows = vec![row(70, "south", false), row(90, "north", true)];
+        let text = summary(&board, &rows);
+        assert!(
+            text.contains("Sabertooth at every distance with a fight set up as asked (1 of 2)"),
             "{text}"
         );
     }

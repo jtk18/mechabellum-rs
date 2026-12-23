@@ -623,10 +623,12 @@ pub struct PlanStep {
     pub moved_back: f64,
 }
 
-/// How close to the middle a unit may stand in Testing Grounds, in squares: one square farther
-/// back than ranked games allow (measured 2026-09-29 on Railway Town - Dusk: a Fang aimed at 2
-/// was moved to 3 or refused, and a turned one on the front line was put down unturned).
-pub const FRONT_EDGE: f64 = 2.0;
+/// How close to the middle a unit's footprint may reach in Testing Grounds, in squares, from
+/// round 2: the same as a ranked game. Measured 2026-12-22 (game 2.2.0, Railway Town, rounds 2
+/// and 3): a Sabertooth and a Rhino with their fronts 1 square from the middle placed exactly,
+/// and a Sabertooth with its front on the middle was refused. (On 2026-09-29, game 2.0, a Fang
+/// aimed at 2 on Railway Town - Dusk was moved to 3 or refused, which set this to 2 until then.)
+pub const FRONT_EDGE: f64 = 1.0;
 
 /// How far from the middle across a unit may reach in Testing Grounds, in squares: one square in
 /// from ranked's 30 on both sides (2026-10-01, Night round 2: Crawlers flush with x = -30 and
@@ -918,25 +920,26 @@ mod tests {
     fn test_behind_front() {
         let board = mechabellum::board::Board::parse(
             "[board version=2326]\n[side half=north]\n\
-             [unit=Fang at=5,3.5 rotated]\n[unit=Fang at=5.5,2]\n[unit=Fang at=5.5,4]\n\
-             [/side]\n[side half=south]\n[unit=Fang at=14,-3.5 rotated]\n\
-             [unit=Vortex at=20,-5]\n[unit=Vortex at=14,-7]\n[/side]\n[/board]",
+             [unit=Fang at=5,2.5 rotated]\n[unit=Fang at=5.5,1]\n[unit=Fang at=5.5,3]\n\
+             [/side]\n[side half=south]\n[unit=Fang at=14,-2.5 rotated]\n\
+             [unit=Vortex at=20,-4]\n[unit=Vortex at=14,-6]\n[/side]\n[/board]",
         )
         .unwrap();
         let [north, south] = [
             behind_front(&board.sides[0].units),
             behind_front(&board.sides[1].units),
         ];
-        // A turned Fang is 5 deep: at 3.5 it reaches 1, so it goes back to 4.5.
-        assert_eq!(north[0], ((5.0, 4.5), 1.0));
+        // A turned Fang is 5 deep: at 2.5 it reaches 0, a square past the edge at 1, so it goes
+        // back to 3.5.
+        assert_eq!(north[0], ((5.0, 3.5), 1.0));
         // Two Fangs one behind the other, the front one short of the edge: both move back.
-        assert_eq!(north[1], ((5.5, 3.0), 1.0));
-        assert_eq!(north[2], ((5.5, 5.0), 1.0));
-        assert_eq!(south[0], ((14.0, -4.5), 1.0));
+        assert_eq!(north[1], ((5.5, 2.0), 1.0));
+        assert_eq!(north[2], ((5.5, 4.0), 1.0));
+        assert_eq!(south[0], ((14.0, -3.5), 1.0));
         // Not in the way of the moved Fang: stays.
-        assert_eq!(south[1], ((20.0, -5.0), 0.0));
+        assert_eq!(south[1], ((20.0, -4.0), 0.0));
         // Right behind it (as on Dusk round 2): pushed back with it.
-        assert_eq!(south[2], ((14.0, -8.0), 1.0));
+        assert_eq!(south[2], ((14.0, -7.0), 1.0));
     }
 
     #[test]

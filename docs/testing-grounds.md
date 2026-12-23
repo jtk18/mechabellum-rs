@@ -149,11 +149,14 @@ Placement details learned re-fighting real rounds (2026-09-28, 29):
   after clearing, and before placing on a half it lines up patches around the two towers and
   the spawn pad with that view (`camera_shift`) and aims that many pixels off. Matching the
   whole screen doesn't work: the lit zone grows by round, and it read a 13,22 px move as 168,18.
-- **The front edge is 2 squares from the middle,** one farther back than ranked allows (checked
-  2026-09-29 in rounds 2 and 3: a Fang aimed at y=-2 went to -3, and at y=2 on the north it was
-  refused). A turned unit that pokes past it isn't pushed back on the north half: the game puts
-  it down unturned. So `place` moves a unit straight back until its footprint clears the edge,
-  and `verify` compares against the moved spot and prints a note.
+- **The front edge is 1 square from the middle** on game 2.2.0, as in ranked (2026-12-22,
+  Railway Town, rounds 2 and 3: a Sabertooth and a Rhino with their fronts 1 square from the
+  middle placed exactly; a Sabertooth with its front on the middle was refused). On game 2.0 it
+  was 2 (2026-09-29 in rounds 2 and 3: a Fang aimed at y=-2 went to -3, and at y=2 on the north
+  it was refused); a Fang hasn't been tried on 2.2.0. A turned unit that pokes past the edge
+  isn't pushed back on the north half: the game puts it down unturned. So `place` moves a unit
+  straight back until its footprint clears the edge, and `verify` compares against the moved
+  spot and prints a note.
 - **Turning:** a middle click turns a carried unit, but it's a toggle, and a refused drop keeps
   the turn. So a unit is turned once, 4 squares behind its spot (where the unturned footprint
   fits even on the front line), then dropped. Turning it at the spot itself failed for a

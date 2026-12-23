@@ -764,7 +764,7 @@ fn items_check(from: usize, count: usize, unit: &str, unconfirmed: bool) -> Resu
     flow::enter_map(&mut game, map)?;
     flow::clear_both(&mut game)?;
     // Start with an empty inventory: a leftover item would be picked up instead of the new one.
-    setup::clear_inventory(&mut game);
+    setup::clear_inventory(&mut game)?;
     let mut placed = Vec::new();
     let mut refused = Vec::new();
     for (cell, &(x, y)) in cells.iter().zip(&targets) {
@@ -789,7 +789,7 @@ fn items_check(from: usize, count: usize, unit: &str, unconfirmed: bool) -> Resu
         // up again next time; clear it.
         if mechabellum_grounds::inventory_has_item(&game.screenshot()?) {
             refused.push(*cell);
-            setup::clear_inventory(&mut game);
+            setup::clear_inventory(&mut game)?;
             continue;
         }
         placed.push((cell, (x, y)));
