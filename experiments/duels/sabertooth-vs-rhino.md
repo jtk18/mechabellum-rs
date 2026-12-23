@@ -3,7 +3,7 @@
 The control for [sabertooth-vs-rhino-cost-control.md](sabertooth-vs-rhino-cost-control.md):
 the same duel with no specialist on either side. A level 2 Sabertooth starts at the front of
 its half every fight; a level 2 Rhino starts further back each time, a square at a time from 5
-squares apart (center to center, the closest two sides can start) to 21. See
+squares apart (center to center, the closest two sides can start across the middle) to 21. See
 [docs/duels.md](../../docs/duels.md).
 
 ```text
@@ -49,4 +49,7 @@ to=9 repeats=3`) would say how often.
 A Rhino at full strength loses from 9 squares on, so the ranked fight that started this (a Rhino
 weakened by Cost Control winning from about 10) most likely turned on something this duel
 leaves out: techs, items, research, other units, or the angle they met at. The Cost Control
-sweep will show whether the specialist alone moves the change.
+sweep will show whether the specialist alone moves the change. This sweep also stops at 5 squares
+because neither zone comes closer to the middle; from round 3 a Rhino in a flank column can
+start beside the Sabertooth, a square away, which
+[sabertooth-vs-rhino-flank.md](sabertooth-vs-rhino-flank.md) sets up.

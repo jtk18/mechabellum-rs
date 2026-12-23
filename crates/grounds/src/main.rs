@@ -245,8 +245,12 @@ fn sweep(file: &PathBuf, plan: bool, repeats: Option<u32>, out: Option<PathBuf>)
     }
     let (trials, skipped) = sweep::trials(&board, &spec).map_err(anyhow::Error::msg)?;
     let moving = sweep::side_name(&board, spec.moving);
+    let way = match spec.way {
+        sweep::Way::Back => "back",
+        sweep::Way::Across => "across",
+    };
     println!(
-        "{} distances, {} fights each, moving {moving}:",
+        "{} distances, {} fights each, moving {moving} {way}:",
         trials.len(),
         spec.repeats
     );

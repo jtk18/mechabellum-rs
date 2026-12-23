@@ -5,7 +5,8 @@ Specialist, which lowers every unit's attack and HP. In a ranked match the Rhino
 about 10 squares away. How far back must the Rhino start for the Sabertooth to win?
 
 **Method.** The Rhino moves back a square at a time, from 5 squares apart (center to center,
-the closest two sides can start) to 21, on the same lane as the Sabertooth. See [docs/duels.md](../../docs/duels.md).
+the closest two sides can start across the middle) to 21, on the same lane as the Sabertooth.
+See [docs/duels.md](../../docs/duels.md).
 
 **Controls.**
 

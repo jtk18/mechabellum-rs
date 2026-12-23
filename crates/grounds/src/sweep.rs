@@ -4,9 +4,10 @@
 //!
 //! The distance is measured along the board, center to center, between each side's unit nearest
 //! the middle. Every unit of the moving side moves by the same amount, so a formation keeps its
-//! shape.
+//! shape. A sweep `way=across` moves the side sideways instead, away from a unit standing beside
+//! it in a flank column, and measures across the board.
 
-use mechabellum::board::{Board, Half, Side};
+use mechabellum::board::{Board, BoardUnit, Half, Side};
 use mechabellum::BattleRecord;
 
 use std::fmt::Write as _;
@@ -15,16 +16,33 @@ use std::fmt::Write as _;
 /// edge from round 2 on, and its back edge, which is the ranked zone's.
 const ZONE_FRONT: i32 = (crate::FRONT_EDGE * 10.0) as i32;
 const ZONE_BACK: i32 = 310;
+/// How far from the board's center line a unit may reach across, in replay units.
+const ZONE_SIDE: i32 = (crate::SIDE_EDGE * 10.0) as i32;
+/// Units centered further out than this stand in a flank column (`mechabellum::board`).
+const FLANK_FROM: i32 = 300;
+/// The first round flank columns are open.
+const FLANK_OPENS_ROUND: u32 = 3;
 /// Most distances one sweep may hold, and most fights per distance.
 const MAX_DISTANCES: usize = 200;
 const MAX_REPEATS: u32 = 50;
 
+/// Which way a sweep moves its side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Straight back from the middle; distances are along the board.
+    Back,
+    /// Sideways, away from the other side's unit in a flank column; distances are across.
+    Across,
+}
+
 /// What a `[sweep]` line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sweep {
-    /// The half whose units move back.
+    /// The half whose units move.
     pub moving: Half,
-    /// Distances in replay units (10 per square), center to center along the board.
+    pub way: Way,
+    /// Distances in replay units (10 per square), center to center along the board (across it
+    /// for `Way::Across`).
     pub from: i32,
     pub to: i32,
     pub step: i32,
@@ -44,6 +62,7 @@ impl Sweep {
                 .ok_or("the [sweep ...] line has no closing ]")?;
         let mut sweep = Sweep {
             moving: Half::North,
+            way: Way::Back,
             from: 0,
             to: 0,
             step: 10,
@@ -69,6 +88,13 @@ impl Sweep {
                         "north" => Half::North,
                         "south" => Half::South,
                         _ => return Err(format!("move={value}: north or south")),
+                    }
+                }
+                "way" => {
+                    sweep.way = match value.to_ascii_lowercase().as_str() {
+                        "back" => Way::Back,
+                        "across" => Way::Across,
+                        _ => return Err(format!("way={value}: back or across")),
                     }
                 }
                 "from" => from = Some(squares(value)?),
@@ -149,10 +175,24 @@ pub struct Trial {
     pub board: Board,
 }
 
-/// A unit's depth along the board, in replay units.
-fn depth(u: &mechabellum::board::BoardUnit) -> i32 {
+fn in_flank(u: &BoardUnit) -> bool {
+    u.x.abs() > FLANK_FROM
+}
+
+/// A unit's width across the board and depth along it, in replay units. Units in a flank
+/// column stand on end, so there `rotated` reads the other way, as in board code.
+fn extent(u: &BoardUnit) -> (i32, i32) {
     let (w, d) = mechabellum::footprint(u.unit_id).unwrap_or((2, 2));
-    i32::from(if u.rotated { w } else { d }) * 10
+    let (w, d) = if u.rotated != in_flank(u) {
+        (d, w)
+    } else {
+        (w, d)
+    };
+    (i32::from(w) * 10, i32::from(d) * 10)
+}
+
+fn depth(u: &BoardUnit) -> i32 {
+    extent(u).1
 }
 
 /// How far a side's units stand from the middle: (nearest center, its unit's depth).
@@ -180,6 +220,22 @@ pub fn trials(board: &Board, sweep: &Sweep) -> Result<(Vec<Trial>, Vec<String>),
         .iter()
         .position(|s| s.half == Some(other_half))
         .ok_or("a sweep needs one side on each half")?;
+    if sweep.way == Way::Across {
+        return trials_across(board, sweep, moving, other);
+    }
+    if let Some(u) = board
+        .sides
+        .iter()
+        .flat_map(|s| &s.units)
+        .find(|u| in_flank(u))
+    {
+        return Err(format!(
+            "the {} stands in a flank column, beside the other side rather than across the \
+             middle from it, so the distance along the board isn't how far apart they are; \
+             use way=across",
+            u.name
+        ));
+    }
     let (Some((near, near_depth)), Some((other_near, other_depth))) =
         (front(&board.sides[moving]), front(&board.sides[other]))
     else {
@@ -229,6 +285,99 @@ pub fn trials(board: &Board, sweep: &Sweep) -> Result<(Vec<Trial>, Vec<String>),
         out.push(Trial {
             distance,
             gap: distance - near_depth / 2 - other_depth / 2,
+            board: b,
+        });
+    }
+    Ok((out, skipped))
+}
+
+/// `trials` for a sweep `way=across`: the moving side starts beside the other side's unit in a
+/// flank column, level with it, and moves across the board away from it.
+fn trials_across(
+    board: &Board,
+    sweep: &Sweep,
+    moving: usize,
+    other: usize,
+) -> Result<(Vec<Trial>, Vec<String>), String> {
+    if board.round.is_some_and(|r| r < FLANK_OPENS_ROUND) {
+        return Err(format!(
+            "flank columns open in round {FLANK_OPENS_ROUND}; give the board round=3 or later"
+        ));
+    }
+    if let Some(u) = board.sides[moving].units.iter().find(|u| in_flank(u)) {
+        return Err(format!(
+            "the {} stands in a flank column, which is 6 squares wide; in a sweep way=across \
+             the moving side stands in its zone and the other side's unit in the flank",
+            u.name
+        ));
+    }
+    let (m, o) = board.sides[moving]
+        .units
+        .iter()
+        .flat_map(|m| board.sides[other].units.iter().map(move |o| (m, o)))
+        .min_by_key(|(m, o)| (m.x - o.x).abs())
+        .ok_or("both sides need units")?;
+    if !in_flank(o) {
+        return Err(format!(
+            "the {} isn't in a flank column; a sweep way=across moves a side away from a unit \
+             standing beside it in one (centered more than {} squares from the middle line \
+             down the board)",
+            o.name,
+            FLANK_FROM / 10
+        ));
+    }
+    if m.y != o.y {
+        return Err(format!(
+            "a sweep way=across measures across the board, so the {} and the {} must stand \
+             level (they are at {:.1} and {:.1})",
+            m.name,
+            o.name,
+            f64::from(m.y) / 10.0,
+            f64::from(o.y) / 10.0
+        ));
+    }
+    let own = (m.x - o.x).abs();
+    let away = (m.x - o.x).signum();
+    let reach = extent(m).0 / 2 + extent(o).0 / 2;
+    let mut out = Vec::new();
+    let mut skipped = Vec::new();
+    for distance in sweep.distances() {
+        let squares = f64::from(distance) / 10.0;
+        if (distance - own) % 10 != 0 {
+            return Err(format!(
+                "the board's units stand {:.1} squares apart across; a sweep moves them by \
+                 whole squares, so its distances must be whole squares from that",
+                f64::from(own) / 10.0
+            ));
+        }
+        let mut b = board.clone();
+        let mut outside = None;
+        for u in &mut b.sides[moving].units {
+            u.x += away * (distance - own);
+            if u.x.abs() + extent(u).0 / 2 > ZONE_SIDE {
+                outside = Some(u.name.clone());
+            }
+        }
+        if let Some(name) = outside {
+            skipped.push(format!(
+                "{squares:.1} squares: the {name} would stand outside Testing Grounds' zone \
+                 (up to {} squares across from the middle line down the board)",
+                ZONE_SIDE / 10
+            ));
+            continue;
+        }
+        let problems: Vec<String> = b
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("overlaps"))
+            .collect();
+        if !problems.is_empty() {
+            skipped.push(format!("{squares:.1} squares: {}", problems.join("; ")));
+            continue;
+        }
+        out.push(Trial {
+            distance,
+            gap: distance - reach,
             board: b,
         });
     }
@@ -643,6 +792,14 @@ mod tests {
     fn test_parse_sweep() {
         let sweep = Sweep::parse(DUEL).unwrap();
         assert_eq!(sweep.moving, Half::North);
+        assert_eq!(sweep.way, Way::Back);
+        assert_eq!(
+            Sweep::parse("[sweep move=south way=across from=4 to=9]")
+                .unwrap()
+                .way,
+            Way::Across
+        );
+        assert!(Sweep::parse("[sweep way=up from=4 to=9]").is_err());
         assert_eq!(
             (sweep.from, sweep.to, sweep.step, sweep.repeats),
             (70, 330, 20, 2)
@@ -713,6 +870,73 @@ mod tests {
         let board = Board::parse(&with).unwrap();
         assert!(not_ready(&board).unwrap().starts_with("Rhino has"));
         assert_eq!(super::trials(&board, &sweep).unwrap().0.len(), 14);
+    }
+
+    /// The Rhino in the north's flank column, level with the Sabertooth in the south's zone at
+    /// its side edge, 4 squares apart across (a square between their edges).
+    const FLANK: &str = r#"
+[sweep move=south way=across from=3 to=60 step=1]
+[board map="Railway Town" round=3]
+[side name="Sabertooth" half=south]
+[unit=Sabertooth at=-27.5,-5.5 level=2]
+[/side]
+[side name="Rhino" half=north]
+[unit=Rhino at=-31.5,-5.5 level=2]
+[/side]
+[/board]"#;
+
+    #[test]
+    fn test_trials_across_from_a_flank() {
+        let board = Board::parse(FLANK).unwrap();
+        let sweep = Sweep::parse(FLANK).unwrap();
+        let (trials, skipped) = trials(&board, &sweep).unwrap();
+        // The Sabertooth's center can go from -27.5 to 27.5 across: 4 to 59 squares from the
+        // Rhino. 3 would take it past the zone's side edge, toward the Rhino, and 60 past the
+        // far one.
+        assert_eq!(trials.len(), 56, "{skipped:?}");
+        assert_eq!(
+            (trials[0].distance, trials[55].distance),
+            (40, 590),
+            "{skipped:?}"
+        );
+        assert_eq!(skipped.len(), 2, "{skipped:?}");
+        assert!(skipped.iter().all(|s| s.contains("outside")), "{skipped:?}");
+        for t in &trials {
+            let saber = &t.board.sides[0].units[0];
+            let rhino = &t.board.sides[1].units[0];
+            assert_eq!((rhino.x, rhino.y), (-315, -55), "the other side stays put");
+            assert_eq!(saber.y, -55, "level");
+            assert_eq!(saber.x - rhino.x, t.distance);
+            assert_eq!(t.gap, t.distance - 30);
+        }
+
+        // Along the board, a flank unit's distance would be wrong: refused.
+        let back = Sweep {
+            way: Way::Back,
+            ..sweep.clone()
+        };
+        assert!(super::trials(&board, &back).unwrap_err().contains("flank"));
+        // Flank columns open in round 3.
+        let early = Board::parse(&FLANK.replace("round=3", "round=2")).unwrap();
+        assert!(super::trials(&early, &sweep)
+            .unwrap_err()
+            .contains("round 3"));
+        // The two must stand level.
+        let off = Board::parse(&FLANK.replace("at=-27.5,-5.5", "at=-27.5,-8.5")).unwrap();
+        assert!(super::trials(&off, &sweep).unwrap_err().contains("level"));
+        // The moving side can't be the one in the flank.
+        let north = Sweep {
+            moving: Half::North,
+            ..sweep.clone()
+        };
+        assert!(super::trials(&board, &north)
+            .unwrap_err()
+            .contains("6 squares wide"));
+        // Across needs a flank unit to measure from.
+        let lane = Board::parse(&DUEL.replace("round=2", "round=3")).unwrap();
+        assert!(super::trials(&lane, &sweep)
+            .unwrap_err()
+            .contains("isn't in a flank column"));
     }
 
     fn fixture(name: &str) -> BattleRecord {

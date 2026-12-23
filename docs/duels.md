@@ -29,7 +29,8 @@ The `[sweep]` line says which side moves and which distances to fight:
 
 | Attribute | Means |
 |---|---|
-| `move` | `north` or `south`: the side that moves back. Every unit of it moves by the same amount, so a group keeps its shape. |
+| `move` | `north` or `south`: the side that moves. Every unit of it moves by the same amount, so a group keeps its shape. |
+| `way` | `back` (the default): straight back from the middle, distances along the board. `across`: sideways, away from a unit beside it in a flank column, distances across the board (see Flanks below). |
 | `from`, `to` | The nearest and farthest distance, in squares. |
 | `step` | Squares between distances: a whole number, since units stand on the grid. Default 1. |
 | `repeats` | Fights at each distance, 1 to 50. Default 1. `--repeats N` on the command line overrides it. |
@@ -37,13 +38,45 @@ The `[sweep]` line says which side moves and which distances to fight:
 **Distance** is measured along the board, center to center, between each side's unit nearest
 the middle. In the example the Sabertooth's center is 2.5 squares south of the middle and the
 Rhino's 2.5 north, so they start 5 squares apart; both are 3 squares deep, so that leaves 2
-squares between their edges. That is as close as two sides can start: neither may reach within
-a square of the middle. The results give both figures. The board's own distance must be a
-whole number of squares from the sweep's distances.
+squares between their edges. That is as close as two sides can start across the middle, since
+neither zone reaches within a square of it; from round 3 a flank column lets them start closer,
+side by side. The results give both figures. The board's own distance must be a whole number of
+squares from the sweep's distances.
 
 A distance is skipped, with the reason given, when it would put a unit outside the Testing
 Grounds deployment zone (from 1 to 31 squares from the middle, from round 2) or on top of a
 tower or another unit. Run `--plan` to see which distances fit before fighting.
+
+### Flanks
+
+From round 3, a flank column 6 squares wide opens along each edge of the board, past the side
+edges of both zones ([board-code.md](board-code.md)). A side's flank columns reach into the
+opponent's half, so a unit there can stand beside an enemy unit in that unit's own zone, a
+square apart at the edges in Testing Grounds (whose zones stop a square short of ranked's sides).
+`way=back` refuses a board with a flank unit, because its distance along the board wouldn't be
+how far apart they are. `way=across` is for this: the other side's unit stands in the flank
+column, the moving side stands level with it in its zone and moves across the board away from
+it, and the distance is measured across, center to center:
+
+```text
+[sweep move=south way=across from=4 to=20 step=1]
+[board map="Railway Town" round=3]
+[side name="Sabertooth" half=south]
+[unit=Sabertooth at=-27.5,-5.5 level=2]
+[/side]
+[side name="Rhino" half=north]
+[unit=Rhino at=-31.5,-5.5 level=2]
+[/side]
+[/board]
+```
+
+Here the Rhino stands in the north's flank column on the left edge (x = -36 to -30), inside the
+south's half, and the Sabertooth beside it at the south zone's edge: 4 squares apart, a square
+between them. A flank column is long, but `grounds` can only reach part of it, since the
+camera doesn't move: on Railway Town, the north's column on the left edge from the middle to
+about 17 squares into the south's half, and the south's on the right edge, the same distance
+into the north's. None of this has been checked on game 2.2.0 yet; the set-up check will say
+whether the units landed where asked.
 
 ## What can be set
 
@@ -111,7 +144,7 @@ A result means little alone. Each sweep should come with these:
 ## Scope
 
 A result holds for what was fought: the game version (in `game_version`), the map, the round,
-the lane, the levels, techs and items, and Testing Grounds rather than a ranked match. Say so
+the lane (or the flank), the levels, techs and items, and Testing Grounds rather than a ranked match. Say so
 when quoting one. Distances are in squares; how many meters the game's text means by a square
 hasn't been measured.
 

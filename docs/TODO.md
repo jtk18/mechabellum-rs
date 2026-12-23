@@ -281,6 +281,13 @@ Commit each step once it's verified.
     then nothing happened in the game for 6 minutes (no match action in the log) until the run
     was stopped. It hasn't recurred in the sessions since. If it does, sample the `grounds`
     process (`sample <pid> 5`) to see where it waits.
+35. **Check flank placement on 2.2.0** with
+    [sabertooth-vs-rhino-flank.md](../experiments/duels/sabertooth-vs-rhino-flank.md): that
+    Testing Grounds opens flank columns in round 3 and lets the north's Rhino stand in the
+    south's half, how wide the column is there (its zones stop a square short of ranked's
+    sides), and whether the aim holds that far outside the squares it was measured on. A
+    flank column runs the length of the opponent's half, but the fixed camera reaches only
+    about 17 squares of it.
 
 ## Housekeeping
 
