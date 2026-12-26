@@ -11,9 +11,9 @@ pub use games::{
     ArmyMeans, CardPage, CardPlayer, DeploymentStat, GameStats, MatchCard, Matchup, UnitUseStat,
 };
 pub use store::{
-    Account, Dispute, Facets, IngestOutcome, LoggedResult, MatchCopy, MatchRow, Period, Rating,
-    RatingBand, Rejection, RobustStats, Stats, StatsFilter, Store, SyncRejection, TechStat, Trend,
-    TrendCell, UnitTechStats, UploadKey, UsageStat, VersionTotals, VersionTrends,
+    Account, Dispute, Facets, IngestOutcome, LocalAccounts, LoggedResult, MatchCopy, MatchRow,
+    Period, Rating, RatingBand, Rejection, RobustStats, Stats, StatsFilter, Store, SyncRejection,
+    TechStat, Trend, TrendCell, UnitTechStats, UploadKey, UsageStat, VersionTotals, VersionTrends,
     MAX_DOCUMENT_BYTES,
 };
 
@@ -1072,6 +1072,56 @@ mod tests {
         // A fresh account with nothing stored doesn't hide everything.
         store.set_local_player("999").unwrap();
         assert_eq!(counts(&store), (2, 2, 2));
+    }
+
+    /// With two accounts on one computer, a login by the other one hides the first one's matches
+    /// unless the first is pinned; unpinning follows the login again.
+    #[test]
+    fn test_pinned_account_survives_another_login() {
+        let store = Store::open_in_memory().unwrap();
+        for name in ["battle_record_2340.xml", "battle_record_2324.xml"] {
+            store.ingest(&fixture(name), Path::new(name), None).unwrap();
+        }
+        let account = |matches: u32| -> String {
+            store
+                .conn()
+                .query_row(
+                    "SELECT player_id FROM players GROUP BY player_id HAVING COUNT(*) = ?1 LIMIT 1",
+                    [matches],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let (main, second) = (account(2), account(1));
+        let seen = || {
+            let f = StatsFilter::default();
+            (
+                store.facets().unwrap().main_player.unwrap().0,
+                store.game_stats(&f).unwrap().matches,
+                store.cards(&f, 10, 0).unwrap().total,
+                store.recent_matches(10).unwrap().len(),
+            )
+        };
+        store.set_local_player(&main).unwrap();
+        assert_eq!(seen(), (main.clone(), 2, 2, 2));
+        store.set_local_player(&second).unwrap();
+        assert_eq!(seen(), (second.clone(), 1, 1, 1));
+
+        store.pin_player(Some(&main)).unwrap();
+        assert_eq!(seen(), (main.clone(), 2, 2, 2));
+        store.set_local_player(&second).unwrap();
+        assert_eq!(seen(), (main.clone(), 2, 2, 2));
+        let accounts = store.local_accounts().unwrap();
+        assert_eq!(accounts.pinned.as_ref(), Some(&main));
+        let mut offered: Vec<_> = accounts.choices.into_iter().map(|(id, _)| id).collect();
+        offered.sort();
+        let mut both = vec![main, second.clone()];
+        both.sort();
+        assert_eq!(offered, both);
+
+        store.pin_player(None).unwrap();
+        assert_eq!(seen(), (second, 1, 1, 1));
+        assert_eq!(store.local_accounts().unwrap().pinned, None);
     }
 
     /// In 2v2 the "my opponents" view takes the other team only: a teammate shares the result,

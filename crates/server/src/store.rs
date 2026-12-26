@@ -189,6 +189,17 @@ CREATE TABLE IF NOT EXISTS local_player (
     only      INTEGER PRIMARY KEY CHECK (only = 0),
     player_id TEXT NOT NULL
 );
+-- Local app: the account chosen in Settings as the player, whoever is logged in to the game. Several
+-- Steam accounts on one computer save to the same replay folder.
+CREATE TABLE IF NOT EXISTS pinned_player (
+    only      INTEGER PRIMARY KEY CHECK (only = 0),
+    player_id TEXT NOT NULL
+);
+-- The player: the pinned account, else the one logged in. No rows when neither is known.
+CREATE VIEW IF NOT EXISTS me AS
+    SELECT player_id FROM pinned_player
+    UNION ALL
+    SELECT player_id FROM local_player WHERE NOT EXISTS (SELECT 1 FROM pinned_player);
 -- Community members who signed in with Steam. The Steam ID itself isn't kept: `steam` is its
 -- pseudonym. Each sign-in adds an upload key with `account` set; uploads are recorded under the
 -- account's name, so a member's devices count as one uploader.
@@ -390,13 +401,13 @@ impl Period {
     }
 }
 
-/// SQL true for a match `m` the account logged in here played. A replay of a match only watched
-/// is saved too; those are left out. With no logged-in account, or one with no stored match yet
+/// SQL true for a match `m` that "me" (the pinned account, else the one logged in here) played. A replay of a match only watched
+/// is saved too; those are left out. With no such account, or one with no stored match yet
 /// (a fresh account), every match counts. Account IDs survive a renamed Steam account.
 macro_rules! played_here {
     () => {
-        "(NOT EXISTS (SELECT 1 FROM local_player l JOIN players q ON q.player_id = l.player_id)
-          OR EXISTS (SELECT 1 FROM players own JOIN local_player l ON own.player_id = l.player_id
+        "(NOT EXISTS (SELECT 1 FROM me l JOIN players q ON q.player_id = l.player_id)
+          OR EXISTS (SELECT 1 FROM players own JOIN me l ON own.player_id = l.player_id
                      WHERE own.battle_id = m.battle_id))"
     };
 }
@@ -594,8 +605,19 @@ pub struct Facets {
     pub versions: Vec<(u32, u64)>,
     /// (match_mode, game_mode, matches), most common first.
     pub modes: Vec<(String, String, u64)>,
-    /// The account with the most matches: on a desktop install, the owner.
+    /// "Me" on a desktop install: the pinned account, else the one logged in to the game, else
+    /// the one with the most matches.
     pub main_player: Option<(String, String)>,
+}
+
+/// The accounts the desktop app offers as "me".
+#[derive(Debug, Serialize)]
+pub struct LocalAccounts {
+    /// The account chosen in Settings; none follows the game's login.
+    pub pinned: Option<String>,
+    /// (player ID, name): the pinned account, the one logged in and the one with the most
+    /// matches, once each. An account without a stored match has no name and isn't listed.
+    pub choices: Vec<(String, String)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1007,6 +1029,7 @@ impl Store {
             ("match_copies", "uploaded_by"),
             ("upload_keys", "name"),
             ("local_player", "only"),
+            ("pinned_player", "only"),
         ] {
             let rows: Vec<(rusqlite::types::Value, String)> = tx
                 .prepare(&format!(
@@ -1424,8 +1447,6 @@ impl Store {
         Ok(stored)
     }
 
-    /// Record ratings without checking the match: the game logs ratings when a match starts, before
-    /// its replay exists. For the local app only; shared uploads go through `add_ratings`.
     /// Record the account logged in to the game on this machine (from its Player.log).
     pub fn set_local_player(&self, player_id: &str) -> Result<()> {
         self.conn().execute(
@@ -1435,6 +1456,46 @@ impl Store {
         Ok(())
     }
 
+    /// Choose the account that is "me", whoever logs in to the game; `None` goes back to
+    /// following the game's login.
+    pub fn pin_player(&self, player_id: Option<&str>) -> Result<()> {
+        let conn = self.conn();
+        match player_id {
+            Some(id) => conn.execute(
+                "INSERT OR REPLACE INTO pinned_player (only, player_id) VALUES (0, ?1)",
+                params![id],
+            )?,
+            None => conn.execute("DELETE FROM pinned_player", [])?,
+        };
+        Ok(())
+    }
+
+    /// The accounts to offer as "me", and the one pinned.
+    pub fn local_accounts(&self) -> Result<LocalAccounts> {
+        let conn = self.conn();
+        let pinned = conn
+            .query_row("SELECT player_id FROM pinned_player", [], |r| r.get(0))
+            .optional()?;
+        let choices = conn
+            .prepare(
+                "WITH candidates(player_id) AS (
+                     SELECT player_id FROM pinned_player
+                     UNION SELECT player_id FROM local_player
+                     UNION SELECT player_id FROM (SELECT player_id FROM players
+                         GROUP BY player_id ORDER BY COUNT(*) DESC LIMIT 1))
+                 SELECT c.player_id,
+                        (SELECT q.name FROM players q JOIN matches m ON m.battle_id = q.battle_id
+                         WHERE q.player_id = c.player_id
+                         ORDER BY m.occurred_on DESC, m.version DESC LIMIT 1) AS name
+                 FROM candidates c WHERE name IS NOT NULL ORDER BY name",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(LocalAccounts { pinned, choices })
+    }
+
+    /// Record ratings without checking the match: the game logs ratings when a match starts, before
+    /// its replay exists. For the local app only; shared uploads go through `add_ratings`.
     pub fn put_ratings(&self, battle_id: &str, ratings: &[Rating]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -2107,7 +2168,7 @@ impl Store {
             ))?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        // "Me": the account the game says is logged in here, once it has a stored match.
+        // "Me": the pinned account, else the one logged in here, once it has a stored match.
         // Without that, whoever appears in the most matches.
         let logged_in = conn
             .query_row(
@@ -2115,7 +2176,7 @@ impl Store {
                         (SELECT q.name FROM players q JOIN matches m ON m.battle_id = q.battle_id
                          WHERE q.player_id = l.player_id
                          ORDER BY m.occurred_on DESC, m.version DESC LIMIT 1)
-                 FROM local_player l",
+                 FROM me l",
                 [],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
             )

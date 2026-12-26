@@ -11,8 +11,8 @@ mod updates;
 mod watcher;
 
 use mechabellum_server::{
-    Facets, GameStats, MatchRow, Stats, StatsFilter, Store, UnitTechStats, UploadAuth,
-    VersionTrends,
+    Facets, GameStats, LocalAccounts, MatchRow, Stats, StatsFilter, Store, UnitTechStats,
+    UploadAuth, VersionTrends,
 };
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
@@ -610,6 +610,26 @@ async fn facets(state: State<'_, AppState>) -> Result<Facets, String> {
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The accounts that can be "me", and the one chosen.
+#[tauri::command]
+async fn local_accounts(state: State<'_, AppState>) -> Result<LocalAccounts, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.local_accounts())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Choose the account that is "me"; `None` follows the game's login.
+#[tauri::command]
+async fn pin_player(state: State<'_, AppState>, player: Option<String>) -> Result<(), String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.pin_player(player.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// Pass `None` to go back to detecting the folder through Steam.
 #[tauri::command]
 fn set_replay_dir(
@@ -858,6 +878,8 @@ pub fn run() {
             stats,
             recent_matches,
             facets,
+            local_accounts,
+            pin_player,
             version_trends,
             tech_stats,
             match_detail,

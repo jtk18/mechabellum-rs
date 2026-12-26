@@ -54,6 +54,11 @@ interface Facets {
   main_player: [string, string] | null;
 }
 
+interface LocalAccounts {
+  pinned: string | null;
+  choices: [string, string][];
+}
+
 interface MatchRow {
   battle_id: string;
   version: number;
@@ -245,6 +250,28 @@ async function refreshFacets() {
   meOption.textContent = facets.main_player ? `Me (${facets.main_player[1]})` : "Me";
   for (const option of view.options) option.disabled = !facets.main_player && option.value !== "all";
   if (first) view.value = facets.main_player ? "me" : "all";
+  await refreshAccounts();
+}
+
+/** The account chosen as "me" in Settings, or whoever the game last logged in. */
+async function refreshAccounts() {
+  const { pinned, choices } = await invoke<LocalAccounts>("local_accounts");
+  const select = $<HTMLSelectElement>("my-account");
+  fillSelect(select, [["", "Whoever is logged in to the game"], ...choices]);
+  select.value = pinned ?? "";
+}
+
+function setupAccounts() {
+  const select = $<HTMLSelectElement>("my-account");
+  select.addEventListener("change", async () => {
+    try {
+      await invoke("pin_player", { player: select.value || null });
+      scheduleRefresh(0);
+    } catch (e) {
+      $("my-account-note").textContent = `Couldn't save the account: ${e}`;
+      await refreshAccounts();
+    }
+  });
 }
 
 function pickBar(rate: number) {
@@ -1058,6 +1085,7 @@ function setupPalette() {
 
 window.addEventListener("DOMContentLoaded", async () => {
   setupPalette();
+  setupAccounts();
   setupTooltip();
   // Not awaited, and first: the update banner shouldn't wait on the stats, or fail with them.
   setupUpdates().catch((e) => console.warn("updates:", e));
