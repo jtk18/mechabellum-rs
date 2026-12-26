@@ -52,7 +52,9 @@ once (`xattr -dr com.apple.quarantine <the unzipped folder>`) or macOS refuses t
   Recording** (to see the game), under System Settings, Privacy & Security. That's your terminal
   for the command line, or Mechabellum Stats for the desktop app. Without Accessibility macOS
   drops the clicks silently, so `grounds` refuses to start. Screen Recording takes effect after
-  that app restarts.
+  that app restarts. A program that can't have them (an AI assistant's agent host, say) can
+  queue runs for Terminal through [tools/macos](tools/macos/README.md), which also has a click
+  helper for finding buttons.
 
 Getting into Testing Grounds goes from the main menu through Standard Versus to the Solo tab, and
 never presses Play: each step of the way first checks which screen the game shows.

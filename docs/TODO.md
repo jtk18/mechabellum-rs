@@ -294,3 +294,7 @@ Commit each step once it's verified.
 23. ~~Delete the merged `version-compat` and `workspace` branches~~ Done 2026-10-02, locally and on GitHub.
 24. ~~Clippy warnings~~ Done; CI now denies new ones. The old tester crate is excluded until it's
     reworked.
+36. **Clippy on Rust 1.101 warns about older code** (2026-12-25): `bool::then` with a needless
+    closure (`replays/summary.rs:333`), `chunks_exact` with a constant size (`grounds/src/mac.rs:835`),
+    and `serde_path_to_error` and `tokio` unused in `crates/mechabellum/Cargo.toml`, besides the
+    two `sort_by` warnings in `grounds` from 1.97. CI denies warnings, so clear them before a run.

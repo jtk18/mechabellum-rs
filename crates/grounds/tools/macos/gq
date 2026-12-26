@@ -1,0 +1,22 @@
+#!/bin/bash
+# gq <grounds|click> args... : queue one request for runner.command, wait for it, print its
+# output and exit with its exit code. One argument per line, so arguments can't hold a newline
+# (pass board code as a file). GQ_TIMEOUT: seconds to wait, default 600.
+Q="${GROUNDS_QUEUE:-$HOME/.cache/grounds-queue}"
+mkdir -p "$Q" || exit 1
+id="r$(date +%s)$$$RANDOM"
+printf '%s\n' "$@" > "$Q/$id.tmp" && mv "$Q/$id.tmp" "$Q/$id.req"
+limit=${GQ_TIMEOUT:-600}
+t=0
+while [ ! -e "$Q/$id.rc" ]; do
+  sleep 0.2
+  t=$((t + 1))
+  if [ $t -gt $((limit * 5)) ]; then
+    echo "gq: no answer after ${limit}s (is the runner up?)"
+    exit 124
+  fi
+done
+cat "$Q/$id.out"
+rc=$(cat "$Q/$id.rc")
+rm -f "$Q/$id.out" "$Q/$id.rc"
+exit "$rc"
