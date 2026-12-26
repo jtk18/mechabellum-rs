@@ -281,13 +281,16 @@ Commit each step once it's verified.
     then nothing happened in the game for 6 minutes (no match action in the log) until the run
     was stopped. It hasn't recurred in the sessions since. If it does, sample the `grounds`
     process (`sample <pid> 5`) to see where it waits.
-35. **Check flank placement on 2.2.0** with
-    [sabertooth-vs-rhino-flank.md](../experiments/duels/sabertooth-vs-rhino-flank.md): that
-    Testing Grounds opens flank columns in round 3 and lets the north's Rhino stand in the
-    south's half, how wide the column is there (its zones stop a square short of ranked's
-    sides), and whether the aim holds that far outside the squares it was measured on. A
-    flank column runs the length of the opponent's half, but the fixed camera reaches only
-    about 17 squares of it.
+35. ~~Check flank placement~~ Done on 2.2.1 (2026-12-26): in Testing Grounds from round 3 a north
+    Rhino lands at x=-31.5, y=-8.5, in the south's half, in all 17 fights of
+    [sabertooth-vs-rhino-flank.md](../experiments/duels/sabertooth-vs-rhino-flank.md). Still
+    open: how wide the column is there. The fixed camera reaches only about 17 squares of its
+    length, and y=-5.5 is under the HP bar.
+37. **A unit sometimes stays on its spawn pad in a session's third fight** (2.2.1, 2026-12-26): 5
+    fights in the [chaff sweeps](../experiments/duels/chaff/README.md), always the clearing unit
+    at the third distance. Void Eye against Fang and Vortex against Crawler did it again when
+    rerun. In three the camera check had just reported an offset too large to trust. The set-up
+    check catches it, but the sweep fights on; it could retry the placement.
 
 ## Housekeeping
 

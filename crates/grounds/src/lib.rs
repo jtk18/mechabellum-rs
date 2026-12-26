@@ -300,6 +300,19 @@ pub fn clickable(p: Px) -> bool {
             .any(|&(l, t, r, b)| p.0 >= l && p.0 <= r && p.1 >= t && p.1 <= b)
 }
 
+/// Whether a try at `p` is still on the ground a unit asked for at `x` may stand on, both in the
+/// side's own frame (its half has negative y): its zone, or for a unit past the zone's side edge
+/// a flank column, which is 6 squares wide and runs along the opponent's half.
+pub fn same_ground(x: f64, p: (f64, f64)) -> bool {
+    if x.abs() <= 30.0 {
+        p.0.abs() <= 30.0 && (-40.0..=-1.0).contains(&p.1)
+    } else {
+        p.0.signum() == x.signum()
+            && (30.0..=36.0).contains(&p.0.abs())
+            && (1.0..=31.0).contains(&p.1)
+    }
+}
+
 /// Buttons and panels, in reference pixels.
 pub mod ui {
     use super::Px;
@@ -906,6 +919,20 @@ pub fn green_blobs(img: &image::RgbImage) -> Vec<(Px, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A unit asked for in a flank column can be tried there, but not nudged out of it, and a
+    /// unit in the zone isn't nudged into the flank.
+    #[test]
+    fn test_same_ground() {
+        // The north's Rhino at (-31.5, -8.5) on the board is at (31.5, 8.5) in its own frame.
+        assert!(same_ground(31.5, (31.5, 8.5)));
+        assert!(!same_ground(31.5, (28.5, 8.5)), "in the opponent's zone");
+        assert!(!same_ground(31.5, (-31.5, 8.5)), "the other flank");
+        assert!(!same_ground(31.5, (37.5, 8.5)), "past the edge");
+        assert!(same_ground(28.5, (28.5, -8.5)));
+        assert!(!same_ground(28.5, (31.5, -8.5)), "past the zone's side");
+        assert!(!same_ground(0.0, (0.0, 1.5)), "past the middle");
+    }
 
     #[test]
     fn test_placement_order() {

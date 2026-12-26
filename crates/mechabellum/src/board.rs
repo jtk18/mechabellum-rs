@@ -973,11 +973,7 @@ impl Board {
                             .collect(),
                     })
                     .collect();
-                let mut ys: Vec<i32> = side.units.iter().map(|u| u.y).collect();
-                ys.sort_unstable();
-                let half = ys
-                    .get(ys.len() / 2)
-                    .map(|&y| if y < 0 { Half::South } else { Half::North });
+                let half = half_of_units(side.units.iter().map(|u| (u.x, u.y)));
                 let placed = |list: &[crate::PlacedBuilding]| -> Vec<BoardBuilding> {
                     list.iter()
                         .map(|b| BoardBuilding {
@@ -1410,6 +1406,17 @@ impl fmt::Display for Board {
     }
 }
 
+/// The half a side plays, judged from where most of its units stand (replay units). Past 30
+/// squares from the middle line lies a flank column, which is in the opponent's half.
+fn half_of_units(units: impl Iterator<Item = (i32, i32)>) -> Option<Half> {
+    let mut ys: Vec<i32> = units
+        .map(|(x, y)| if x.abs() > 300 { -y } else { y })
+        .collect();
+    ys.sort_unstable();
+    ys.get(ys.len() / 2)
+        .map(|&y| if y < 0 { Half::South } else { Half::North })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1425,6 +1432,17 @@ mod tests {
 [/side]
 [/board]
 good luck"#;
+
+    #[test]
+    fn test_half_of_units() {
+        let half = |units: &[(i32, i32)]| super::half_of_units(units.iter().copied());
+        assert_eq!(half(&[]), None);
+        assert_eq!(half(&[(-275, -85)]), Some(Half::South));
+        // A side whose only unit stands in a flank column, inside the other's half.
+        assert_eq!(half(&[(-315, -85)]), Some(Half::North));
+        assert_eq!(half(&[(315, 85)]), Some(Half::South));
+        assert_eq!(half(&[(0, 60), (50, 90), (-315, -85)]), Some(Half::North));
+    }
 
     #[test]
     fn test_parse_example() {

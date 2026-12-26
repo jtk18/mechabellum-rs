@@ -687,9 +687,8 @@ mod driving {
                     (p, p)
                 }));
                 tries.retain(|&(_, (x, y))| {
-                    // Stay in the side's zone and in view.
-                    (x * flip).abs() <= 30.0
-                        && (-40.0..=-1.0).contains(&(y * flip))
+                    // Stay in the side's zone (or its flank column) and in view.
+                    crate::same_ground(ox, (x * flip, y * flip))
                         && crate::clickable(projection.to_screen(x, y))
                 });
                 let spots: Vec<(f64, f64)> = tries.iter().map(|t| t.0).collect();
