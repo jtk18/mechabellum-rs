@@ -149,6 +149,21 @@ pub fn enter_map(game: &mut Game, name: &str) -> Result<()> {
     enter(game, false)
 }
 
+/// Open the in-game menu. The game can miss a click just after a fight, or be slow to draw the
+/// menu, so look twice before each new click (a click on an open menu's button would close it).
+fn open_menu(game: &mut Game) -> Result<()> {
+    for _ in 0..3 {
+        game.click(ui::MENU, 1500);
+        for _ in 0..2 {
+            if current(game)? == Screen::Menu {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+    }
+    bail!("the in-game menu didn't open");
+}
+
 /// Menu, Return to lobby.
 pub fn leave_to_lobby(game: &mut Game) -> Result<()> {
     match current(game)? {
@@ -157,10 +172,7 @@ pub fn leave_to_lobby(game: &mut Game) -> Result<()> {
         _ => {}
     }
     game.right_click(ui::NEUTRAL, 400);
-    game.click(ui::MENU, 1500);
-    if current(game)? != Screen::Menu {
-        bail!("the in-game menu didn't open");
-    }
+    open_menu(game)?;
     game.click(MENU_RETURN_TO_LOBBY, 4000);
     wait_for(game, Screen::Lobby, Duration::from_secs(60))
 }
@@ -219,10 +231,7 @@ pub fn run_round(game: &mut Game) -> Result<()> {
 pub fn run_round_and_save(game: &mut Game, replay_dir: &Path) -> Result<PathBuf> {
     run_round(game)?;
     let before = SystemTime::now();
-    game.click(ui::MENU, 1500);
-    if current(game)? != Screen::Menu {
-        bail!("the in-game menu didn't open");
-    }
+    open_menu(game)?;
     game.click(ui::MENU_SAVE_REPLAY, 3000);
     game.click(ui::MENU_CLOSE, 1000);
     let start = Instant::now();

@@ -286,11 +286,11 @@ Commit each step once it's verified.
     [sabertooth-vs-rhino-flank.md](../experiments/duels/sabertooth-vs-rhino-flank.md). Still
     open: how wide the column is there. The fixed camera reaches only about 17 squares of its
     length, and y=-5.5 is under the HP bar.
-37. **A unit sometimes stays on its spawn pad in a session's third fight** (2.2.1, 2026-12-26): 5
-    fights in the [chaff sweeps](../experiments/duels/chaff/README.md), always the clearing unit
-    at the third distance. Void Eye against Fang and Vortex against Crawler did it again when
-    rerun. In three the camera check had just reported an offset too large to trust. The set-up
-    check catches it, but the sweep fights on; it could retry the placement.
+37. **A unit sometimes stays on its spawn pad** (2.2.1, 2026-12-26 and 27): 5 fights in the first
+    [chaff sweeps](../experiments/duels/chaff/README.md) and 3 of 170 the next night, always the
+    south unit, never in a session's first two fights. In 6 of the 8 the camera check had just reported
+    an offset too large to trust. The set-up check catches it, but the sweep fights on; it could
+    retry the placement. Refighting the distance in a new session worked all 3 times it was tried.
 
 ## Housekeeping
 

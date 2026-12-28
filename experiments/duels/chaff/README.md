@@ -10,10 +10,10 @@ together. The clearing unit is the south half, except in the `-swapped` files, w
 for sides.
 Prices are from `list_price` in `game_data.rs`, measured on 2.0 matches.
 
-## Results on 2.2.1 (2026-12-26)
+## Results on 2.2.1 (2026-12-26 and 27)
 
 Who won at about 8 / 16 / 24 squares: **C** the clearing unit, **x** the chaff, **?** no valid fight.
-One fight per cell. A fight counts only if its replay shows both sides where the file asked.
+One fight per cell; the matchups that were repeated are in the next table. A fight counts only if its replay shows both sides where the file asked.
 
 | Clearing unit | vs Crawler | vs Fang |
 |---|---|---|
@@ -23,7 +23,7 @@ One fight per cell. A fight counts only if its replay shows both sides where the
 | Tarantula | C C C | C C C |
 | Typhoon | C C C | C C C |
 | Vulcan | C C C | C C C |
-| Wraith | C C ? | C C C |
+| Wraith | C C C | C C C |
 | Sledgehammer | x C x | C C C |
 | Phoenix | C C C | x x x |
 | Wasp | C C C | x x x |
@@ -35,21 +35,35 @@ One fight per cell. A fight counts only if its replay shows both sides where the
 | Marksman | x x x | x x x |
 | Melting Point | x x x | x x x |
 | Sabertooth | x x x | x x x |
-| Void Eye | x x x | x x ? |
-| Vortex | x x ? | x x x |
+| Void Eye | x x x | x x x |
+| Vortex | x x x | x x x |
 
 **Control, sides swapped:** Arclight, Fire Badger and Vulcan won all 18 of their fights from the
 north too. Mustang lost to Crawler 3 of 3 again. Against Fang it won at 16 squares from the north
 and lost there from the south; one fight each way can't say whether that's the side or a close
 matchup.
 
-**Limits.** With one fight per cell, a row that changes with distance is a lead, not a finding.
-Sledgehammer against Crawler (x C x) most needs repeats.
+**Repeats.** Fights the clearing unit won, of all valid ones, first runs included:
+
+| Matchup | ~8 | ~16 | ~24 |
+|---|---|---|---|
+| Sledgehammer vs Crawler | 3 of 4 | 4 of 4 | 1 of 3 |
+| Mustang vs Fang (both sides) | 1 of 4 | 3 of 4 | 4 of 4 |
+| Stormcaller vs Fang | 0 of 3 | 2 of 3 | 2 of 2 |
+| Scorpion vs Fang | 0 of 2 | 3 of 3 | 3 of 3 |
+| Rhino vs Fang | 0 of 3 | 0 of 3 | 3 of 3 |
+| Rhino vs Crawler | 0 of 4 | 0 of 4 | 1 of 4 |
+
+So against Fangs these units gain with distance; the Rhino's first win over Crawlers at 24 didn't
+repeat; and the Sledgehammer beats Crawlers from up to 16 squares, with 24 unsettled.
+
+**Limits.** The rows that weren't repeated rest on one fight per distance.
 
 **Set-ups that failed**, left out above:
 
 - Three squads 5 squares apart: the second and third Crawler or Fang landed 2 squares off. All six
   Typhoon fights were rerun with the squads 6 apart, which fixed it; the table has the reruns.
-- The `?` cells: in the third fight the clearing unit stayed on its spawn pad. Void Eye against
-  Fang and Vortex against Crawler failed the same way when rerun. In some of them the camera check
-  had just reported an offset too large to trust. Cause not found.
+- In five third fights the clearing unit stayed on its spawn pad: Void Eye against Fang and Vortex
+  against Crawler twice each, Wraith against Crawler once. Fought as the first fight of a new
+  session, all three set up correctly; the table has those. It happened twice more in the repeats,
+  in a session's fourth and sixth fights. Cause not found.
