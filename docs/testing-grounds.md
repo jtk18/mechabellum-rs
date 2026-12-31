@@ -110,8 +110,10 @@ Rotation and techs (verified 2026-09-27, same replay check):
   1453) follow the unit's equipped techs in replay `unitDatas` order, and each player has its
   own loadout: yours for the south half, Bot's for the north. `grounds` reads both from the
   newest replay. Each side has its own supplies, so it adds 5000 per side first.
-- **Adjust Unit Tech** in the tools changes the loadouts themselves (which techs are equipped),
-  not research on a unit.
+- **Adjust Unit Tech** in the tools lists every tech of every unit. Left-click turns a tech on or off, for
+  free, and the replay lists it in `activeTechnologies`; right-click equips or removes it, at most
+  4 per unit. Both last only for that Testing Grounds session (checked 2026-12-30 on 2.2.2: a fresh
+  session had the account's own loadout again). `grounds techs` uses this panel.
 - Hovering a unit in the Squad list shows its equipped techs and stats.
 
 Tools tabs (right panel, top to bottom at screen x 2099): Squad (448), Specialists (560),

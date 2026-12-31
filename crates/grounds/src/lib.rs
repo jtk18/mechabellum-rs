@@ -320,6 +320,10 @@ pub mod ui {
     /// Testing Grounds Tools: its tabs and the controls used here.
     pub const TOOLS_CLOSE_LEFT: Px = (358.0, 296.0);
     pub const TOOLS_CLOSE_RIGHT: Px = (2534.0, 317.0);
+    pub const TOOLS_ADJUST_TECH: Px = (2350.0, 1370.0);
+    /// A spot in the "Adjust Unit Tech" list with no button under it.
+    pub const TECH_PANEL_SCROLL: Px = (1280.0, 1180.0);
+    pub const TECH_PANEL_CONFIRM: Px = (1280.0, 1312.0);
     pub const TOOLS_SQUAD_TAB: Px = (2099.0, 448.0);
     /// The Equipment tab: every item, by rank (see `equipment`).
     pub const TOOLS_EQUIPMENT_TAB: Px = (2099.0, 896.0);
@@ -591,6 +595,104 @@ pub fn loadouts(replay_dir: &std::path::Path) -> anyhow::Result<(Loadout, Loadou
         mine.map(to_map).unwrap_or_default(),
         other.map(to_map).unwrap_or_default(),
     ))
+}
+
+/// A unit's place in Testing Grounds' "Adjust Unit Tech" panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TechPanel {
+    /// Wheel steps down from the top of the list that show the unit.
+    pub scroll: i32,
+    /// The unit's first tech, in reference pixels.
+    pub first: Px,
+    /// Its techs in the panel's order, by name.
+    pub techs: &'static [&'static str],
+}
+
+impl TechPanel {
+    /// Where a tech's button is: five to a line.
+    pub fn button(&self, tech: &str) -> Option<Px> {
+        let i = self.techs.iter().position(|t| same_name(t, tech))?;
+        Some((
+            self.first.0 + 89.6 * (i % 5) as f64,
+            self.first.1 + 87.0 * (i / 5) as f64,
+        ))
+    }
+}
+
+/// Names equal but for case, spaces and punctuation.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let key = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    key(a) == key(b)
+}
+
+/// The units whose place in the "Adjust Unit Tech" panel was measured (2.2.2, build 2422).
+#[rustfmt::skip]
+pub fn tech_panel(unit: &str) -> Option<TechPanel> {
+    const X: [f64; 3] = [538.0, 1184.0, 1830.0];
+    let top = |column: usize, row: i32| (0, (X[column], 298.0 + 187.2 * f64::from(row)));
+    let ((scroll, first), techs): (_, &'static [&'static str]) = match unit {
+        "Crawler" => (top(0, 0), &["Mechanical Rage", "Replicate", "Subterranean Blitz", "Acidic Explosion", "Impact Drill", "Loose Formation"]),
+        "Fang" => (top(1, 0), &["Ignite", "Range Enhancement", "Mechanical Rage", "Portable Shield", "Armor-Piercing Bullets", "Grenade Launcher"]),
+        "Hound" => (top(2, 0), &["Mechanical Rage", "Range Enhancement", "Fire Extinguisher", "Incendiary Bomb", "Armor Enhancement", "Chamber Compression"]),
+        "Arclight" => (top(1, 1), &["Range Enhancement", "Electromagnetic Shot", "Charged Shot", "Armor Enhancement", "Anti-Aircraft Ammunition", "Elite Marksman", "Shockwave"]),
+        "Mustang" => (top(1, 2), &["Missile Interceptor", "Range Enhancement", "High-Explosive Ammo", "Aerial Specialization", "Armor-Piercing Bullets", "Culling Rounds"]),
+        "Sledgehammer" => (top(2, 2), &["Field Maintenance", "Damage Sharing", "Mechanical Rage", "Range Enhancement", "Electromagnetic Shot", "Armor-Piercing Bullets", "Armor Enhancement"]),
+        "Stormcaller" => (top(0, 3), &["Incendiary Bomb", "Range Enhancement", "Launcher Overload", "High-Explosive Ammo", "Electromagnetic Explosion", "Heavy Missile"]),
+        "Fire Badger" => (top(2, 3), &["Range Enhancement", "Napalm", "Ignite", "Field Maintenance", "Scorching Fire", "Scorching Charge", "Counter-Fire"]),
+        "Tarantula" => (top(1, 4), &["Spider Mine", "Range Enhancement", "Mechanical Rage", "Armor-Piercing Bullets", "Field Maintenance", "Armor Enhancement", "Anti-Aircraft Ammunition", "High-Explosive Ammo"]),
+        "Wraith" => ((15, (X[2], 797.0)), &["Floating Artillery Array", "Range Enhancement", "Armor Enhancement", "Degeneration Beam", "Field Maintenance", "High-Explosive Ammo", "Land Cruiser"]),
+        "Typhoon" => ((15, (X[2], 984.0)), &["Range Enhancement", "Air Defense Mark", "Reactive Armor", "Maintenance Array", "Field Entrenchment", "Field Reassembly", "Wreckage Detonation"]),
+        "Vulcan" => ((35, (X[0], 338.0)), &["Ignite", "Range Enhancement", "Incendiary Bomb", "Scorching Fire", "Best Partner", "Sticky Oil Bomb", "Armor Enhancement"]),
+        _ => return None,
+    };
+    Some(TechPanel { scroll, first, techs })
+}
+
+/// A click in the "Adjust Unit Tech" panel: the left button turns a tech on or off, the right
+/// one equips it or takes it off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TechClick {
+    Toggle(String),
+    Equip(String),
+}
+
+/// The clicks that leave exactly `wanted` turned on, from the techs equipped and turned on now
+/// (updated to match). A unit equips at most 4, so ones not wanted make room.
+pub fn tech_clicks(
+    wanted: &[String],
+    equipped: &mut Vec<String>,
+    on: &mut Vec<String>,
+) -> Vec<TechClick> {
+    let has = |list: &[String], t: &str| list.iter().any(|x| same_name(x, t));
+    let mut clicks = Vec::new();
+    on.retain(|t| {
+        let keep = has(wanted, t);
+        if !keep {
+            clicks.push(TechClick::Toggle(t.clone()));
+        }
+        keep
+    });
+    let missing: Vec<String> = wanted.iter().filter(|t| !has(equipped, t)).cloned().collect();
+    while equipped.len() + missing.len() > 4 {
+        let Some(i) = equipped.iter().rposition(|t| !has(wanted, t)) else { break };
+        clicks.push(TechClick::Equip(equipped.remove(i)));
+    }
+    for t in missing {
+        clicks.push(TechClick::Equip(t.clone()));
+        equipped.push(t);
+    }
+    for t in wanted {
+        if !has(on, t) {
+            clicks.push(TechClick::Toggle(t.clone()));
+            on.push(t.clone());
+        }
+    }
+    clicks
 }
 
 /// Card button positions (0-based) for the techs a board code names, in the order given.
@@ -922,6 +1024,28 @@ mod tests {
 
     /// A unit asked for in a flank column can be tried there, but not nudged out of it, and a
     /// unit in the zone isn't nudged into the flank.
+    #[test]
+    fn test_tech_panel_and_clicks() {
+        let p = tech_panel("Arclight").unwrap();
+        assert_eq!(p.button("shockwave"), Some((1184.0 + 89.6, 298.0 + 187.2 + 87.0)));
+        assert_eq!(p.button("Napalm"), None);
+        let list = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut equipped = list(&["Shockwave", "Range Enhancement", "Elite Marksman", "Charged Shot"]);
+        let mut on = Vec::new();
+        let equip = |t: &str| TechClick::Equip(t.into());
+        let toggle = |t: &str| TechClick::Toggle(t.into());
+        // An equipped tech is only turned on; one that isn't takes an unwanted one's place.
+        assert_eq!(tech_clicks(&list(&["Shockwave"]), &mut equipped, &mut on), [toggle("Shockwave")]);
+        assert_eq!(
+            tech_clicks(&list(&["Armor Enhancement"]), &mut equipped, &mut on),
+            [toggle("Shockwave"), equip("Charged Shot"), equip("Armor Enhancement"), toggle("Armor Enhancement")]
+        );
+        assert_eq!(on, ["Armor Enhancement"]);
+        assert_eq!(equipped.len(), 4);
+        assert_eq!(tech_clicks(&[], &mut equipped, &mut on), [toggle("Armor Enhancement")]);
+        assert!(tech_clicks(&[], &mut equipped, &mut on).is_empty());
+    }
+
     #[test]
     fn test_same_ground() {
         // The north's Rhino at (-31.5, -8.5) on the board is at (31.5, 8.5) in its own frame.

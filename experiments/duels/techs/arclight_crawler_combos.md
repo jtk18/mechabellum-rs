@@ -1,0 +1,41 @@
+# Arclight's techs against packs of Crawlers
+
+One level 1 Arclight. Each [try] line turns its techs on and sends that many packs, the first so
+many listed; after a win it sends more, until the Arclight loses.
+
+```text
+[try techs="Armor Enhancement, Shockwave" packs=9]
+[try techs="Armor Enhancement, Electromagnetic Shot" packs=8]
+[try techs="Shockwave, Electromagnetic Shot" packs=8]
+[try techs="Armor Enhancement, Shockwave, Electromagnetic Shot" packs=12]
+[try techs="Armor Enhancement, Shockwave, Electromagnetic Shot, Anti-Aircraft Ammunition" packs=14]
+[board map="Railway Town" round=2]
+[side name="Arclight" half=south]
+[unit="Arclight" at=-8,-2 level=1]
+[/side]
+[side name="Crawler" half=north]
+[unit=Crawler at=-7.5,8 level=1]
+[unit=Crawler at=-13.5,8 level=1]
+[unit=Crawler at=-1.5,8 level=1]
+[unit=Crawler at=-19.5,8 level=1]
+[unit=Crawler at=4.5,8 level=1]
+[unit=Crawler at=-7.5,11 level=1]
+[unit=Crawler at=-13.5,11 level=1]
+[unit=Crawler at=-1.5,11 level=1]
+[unit=Crawler at=-19.5,11 level=1]
+[unit=Crawler at=4.5,11 level=1]
+[unit=Crawler at=-25.5,8 level=1]
+[unit=Crawler at=10.5,8 level=1]
+[unit=Crawler at=-25.5,11 level=1]
+[unit=Crawler at=10.5,11 level=1]
+[unit=Crawler at=-7.5,14 level=1]
+[unit=Crawler at=-13.5,14 level=1]
+[unit=Crawler at=-19.5,14 level=1]
+[unit=Crawler at=-25.5,14 level=1]
+[unit=Crawler at=10.5,14 level=1]
+[unit=Crawler at=-19.5,17 level=1]
+[unit=Crawler at=-25.5,17 level=1]
+[unit=Crawler at=-7.5,17 level=1]
+[/side]
+[/board]
+```

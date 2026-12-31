@@ -33,6 +33,10 @@ pub enum Way {
     Back,
     /// Sideways, away from the other side's unit in a flank column; distances are across.
     Across,
+    /// Not at all: each fight has another number of the side's units, the first so many the board
+    /// lists. `from` and `to` are numbers of units, and only the fights needed to find the most
+    /// the other side beats are fought.
+    Packs,
 }
 
 /// What a `[sweep]` line asks for.
@@ -94,7 +98,8 @@ impl Sweep {
                     sweep.way = match value.to_ascii_lowercase().as_str() {
                         "back" => Way::Back,
                         "across" => Way::Across,
-                        _ => return Err(format!("way={value}: back or across")),
+                        "packs" => Way::Packs,
+                        _ => return Err(format!("way={value}: back, across or packs")),
                     }
                 }
                 "from" => from = Some(squares(value)?),
@@ -118,6 +123,11 @@ impl Sweep {
                         of a square takes it off the grid"
                     .into(),
             );
+        }
+        if sweep.way == Way::Packs
+            && (sweep.from < 10 || sweep.step != 10 || sweep.from % 10 != 0 || sweep.to % 10 != 0)
+        {
+            return Err("a sweep way=packs counts units: whole numbers from 1, step 1".into());
         }
         if sweep.to < sweep.from {
             return Err("to is less than from".into());
@@ -223,6 +233,9 @@ pub fn trials(board: &Board, sweep: &Sweep) -> Result<(Vec<Trial>, Vec<String>),
     if sweep.way == Way::Across {
         return trials_across(board, sweep, moving, other);
     }
+    if sweep.way == Way::Packs {
+        return trials_packs(board, sweep, moving, other);
+    }
     if let Some(u) = board
         .sides
         .iter()
@@ -289,6 +302,49 @@ pub fn trials(board: &Board, sweep: &Sweep) -> Result<(Vec<Trial>, Vec<String>),
         });
     }
     Ok((out, skipped))
+}
+
+/// `trials` for a sweep `way=packs`: the board with the first so many of the moving side's units.
+fn trials_packs(
+    board: &Board,
+    sweep: &Sweep,
+    moving: usize,
+    other: usize,
+) -> Result<(Vec<Trial>, Vec<String>), String> {
+    let listed = board.sides[moving].units.len();
+    if sweep.to / 10 > listed as i32 {
+        return Err(format!(
+            "to={} but the moving side lists {listed} units",
+            sweep.to / 10
+        ));
+    }
+    let overlaps: Vec<String> = board
+        .problems()
+        .into_iter()
+        .filter(|p| p.contains("overlaps"))
+        .collect();
+    if !overlaps.is_empty() {
+        return Err(overlaps.join("; "));
+    }
+    let (other_near, other_depth) = front(&board.sides[other]).ok_or("both sides need units")?;
+    let mut out = Vec::new();
+    for count in sweep.distances() {
+        let mut b = board.clone();
+        b.sides[moving].units.truncate((count / 10) as usize);
+        let (near, near_depth) = front(&b.sides[moving]).ok_or("both sides need units")?;
+        out.push(Trial {
+            distance: count,
+            gap: near + other_near - near_depth / 2 - other_depth / 2,
+            board: b,
+        });
+    }
+    Ok((out, Vec::new()))
+}
+
+/// Which number of units to fight next to find the most a side beats, given the most it has
+/// beaten and the fewest it hasn't. `None` once they are next to each other.
+pub fn next_count(beaten: i32, not_beaten: i32) -> Option<i32> {
+    (not_beaten - beaten > 1).then(|| (beaten + not_beaten) / 2)
 }
 
 /// `trials` for a sweep `way=across`: the moving side starts beside the other side's unit in a
@@ -608,6 +664,116 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
     out
 }
 
+/// One set of techs to try on the south's unit, against how many of the north's units first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Try {
+    pub techs: Vec<String>,
+    pub packs: usize,
+}
+
+/// The `[try techs="A, B" packs=4]` lines of a file for `grounds techs`, in order.
+pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| l.starts_with("[try ")) {
+        let quoted = line
+            .split_once("techs=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .ok_or_else(|| format!("{line}: needs techs=\"...\""))?;
+        let techs: Vec<String> = quoted
+            .0
+            .split(',')
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if techs.len() > 4 {
+            return Err(format!("{line}: a unit equips at most 4 techs"));
+        }
+        let packs = quoted
+            .1
+            .split_once("packs=")
+            .and_then(|(_, n)| n.trim_end_matches(']').trim().parse().ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("{line}: needs packs="))?;
+        out.push(Try { techs, packs });
+    }
+    if out.is_empty() {
+        return Err("no [try ...] lines found".into());
+    }
+    Ok(out)
+}
+
+/// The board with `techs` on the south's units and only the first `packs` of the north's.
+pub fn try_board(board: &Board, techs: &[String], packs: usize) -> Result<Board, String> {
+    let mut b = board.clone();
+    for side in &mut b.sides {
+        match side.half {
+            Some(Half::South) => side.units.iter_mut().for_each(|u| u.techs = techs.to_vec()),
+            Some(Half::North) if packs <= side.units.len() => side.units.truncate(packs),
+            Some(Half::North) => {
+                return Err(format!("{packs} packs but the north lists {}", side.units.len()))
+            }
+            None => return Err("give each side half=south or north".into()),
+        }
+    }
+    Ok(b)
+}
+
+/// How many of `count` packs' worth a lost fight cleared: each unit still standing costs its
+/// price in reactor HP, 100 for a level 1 pack of Crawlers or Fangs.
+pub fn cleared(count: usize, hp_lost: i64) -> f64 {
+    count as f64 - hp_lost as f64 / 100.0
+}
+
+/// Whether a set-up difference is only one of the north's packs standing up to 2 squares off its
+/// spot, which can't decide a fight against many. (The results file still lists it.)
+pub fn slightly_off(difference: &str) -> bool {
+    let spot = |s: &str| -> Option<(f64, f64)> {
+        let (x, y) = s.rsplit_once(" at ")?.1.split_once(',')?;
+        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+    };
+    let Some((asked, landed)) = difference
+        .strip_prefix("North: ")
+        .and_then(|d| d.split_once(" landed at "))
+    else {
+        return false;
+    };
+    match (spot(asked), spot(landed)) {
+        (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) <= 2.0,
+        _ => false,
+    }
+}
+
+/// A sweep `way=packs`'s fights in the order fought, one line each.
+pub fn packs_summary(rows: &[Row]) -> String {
+    let mut out = String::new();
+    for r in rows {
+        let _ = writeln!(
+            out,
+            "{:>3} packs: {}{}",
+            r.distance / 10,
+            r.winner_name,
+            if r.differences.is_empty() { "" } else { " (set up off, not counted)" }
+        );
+    }
+    out
+}
+
+/// What a sweep `way=packs` found, in words.
+pub fn packs_result(board: &Board, sweep: &Sweep, beaten: i32, not_beaten: i32) -> String {
+    let other = match sweep.moving {
+        Half::South => Half::North,
+        Half::North => Half::South,
+    };
+    let (unit, chaff) = (side_name(board, other), side_name(board, sweep.moving));
+    if not_beaten > sweep.to / 10 {
+        format!("{unit} beats {beaten} {chaff}, the most tried")
+    } else if beaten < sweep.from / 10 {
+        format!("{unit} doesn't beat {not_beaten} {chaff}, the fewest tried")
+    } else {
+        format!("{unit} beats {beaten} {chaff}, not {not_beaten}")
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 pub use driving::*;
 
@@ -627,7 +793,11 @@ mod driving {
     /// preset's round limit.
     const FIGHTS_PER_SESSION: usize = 15;
 
-    /// Fight every trial `sweep.repeats` times. Each row is appended to `results` (a CSV file,
+    /// Most fights spent on one number of units in a sweep `way=packs` when the set-up goes wrong.
+    const SET_UP_TRIES: u32 = 3;
+
+    /// Fight every trial `sweep.repeats` times (`way=packs`: find the most units beaten that many
+    /// times, fighting only the numbers that needs). Each row is appended to `results` (a CSV file,
     /// created with its header if new) as soon as it's known, and each fight's replay copied
     /// into `keep`, so a run that stops keeps what it found.
     pub fn run(
@@ -657,7 +827,11 @@ mod driving {
             .open(results)
             .with_context(|| format!("opening {}", results.display()))?;
         if new_file {
-            writeln!(csv, "{CSV_HEADER}")?;
+            if sweep.way == Way::Packs {
+                writeln!(csv, "{}", CSV_HEADER.replacen("distance_squares", "packs", 1))?;
+            } else {
+                writeln!(csv, "{CSV_HEADER}")?;
+            }
         }
         let (south, north) = setup::projections(calibrations, setup::board_map(board))?;
         let mut rows = Vec::new();
@@ -665,13 +839,38 @@ mod driving {
         let mut session: Option<(crate::driver::Game, (image::RgbImage, image::RgbImage))> = None;
         let mut fights_in_session = 0;
         let total = trials.len() * sweep.repeats as usize;
+        let packs = sweep.way == Way::Packs;
         for repeat in 1..=sweep.repeats {
-            for trial in &trials {
+            let mut listed = trials.iter();
+            // For way=packs: the most units beaten and the fewest not, and tries at this number.
+            let (mut beaten, mut not_beaten) = (sweep.from / 10 - 1, sweep.to / 10 + 1);
+            let mut tries = 0;
+            loop {
+                let trial = if packs {
+                    let Some(count) = next_count(beaten, not_beaten) else {
+                        report.line(&format!(
+                            "result {repeat}: {}",
+                            packs_result(board, sweep, beaten, not_beaten)
+                        ));
+                        break;
+                    };
+                    trials
+                        .iter()
+                        .find(|t| t.distance == count * 10)
+                        .context("no board for that many units")?
+                } else {
+                    let Some(trial) = listed.next() else { break };
+                    trial
+                };
                 let n = rows.len() + 1;
-                report.line(&format!(
-                    "fight {n} of {total}: {:.1} squares apart, repeat {repeat}",
-                    f64::from(trial.distance) / 10.0
-                ));
+                report.line(&if packs {
+                    format!("fight {n}: {} packs, repeat {repeat}", trial.distance / 10)
+                } else {
+                    format!(
+                        "fight {n} of {total}: {:.1} squares apart, repeat {repeat}",
+                        f64::from(trial.distance) / 10.0
+                    )
+                });
                 let file = match session.as_mut() {
                     Some((game, reference)) if fights_in_session < FIGHTS_PER_SESSION => {
                         // Clear, but line up against the session's first view: one taken now
@@ -721,11 +920,132 @@ mod driving {
                 ));
                 writeln!(csv, "{}", row.csv())?;
                 csv.flush()?;
+                if packs {
+                    tries += 1;
+                    let count = trial.distance / 10;
+                    let other = if sweep.moving == Half::North { "south" } else { "north" };
+                    if row.differences.is_empty() && row.winner != "unknown" {
+                        if row.winner == other {
+                            beaten = count;
+                        } else {
+                            not_beaten = count;
+                        }
+                        tries = 0;
+                    } else if tries >= SET_UP_TRIES {
+                        bail!("{count} packs set up wrong {tries} times");
+                    }
+                }
                 rows.push(row);
             }
         }
         flow::tidy_replays();
         Ok(rows)
+    }
+
+    /// For each try, turn on its techs and fight its number of packs, then more after each win,
+    /// until a fight is lost or every pack the board lists is beaten. All in as few sessions as
+    /// they fit, since techs can be turned on and off between fights.
+    pub fn run_tries(
+        board: &Board,
+        tries: &[Try],
+        calibrations: &Calibrations,
+        replays: &Path,
+        results: &Path,
+        keep: &Path,
+        report: &dyn Report,
+    ) -> Result<()> {
+        let north_units = board
+            .sides
+            .iter()
+            .find(|s| s.half == Some(Half::North))
+            .map_or(0, |s| s.units.len());
+        let unit = board
+            .sides
+            .iter()
+            .find(|s| s.half == Some(Half::South))
+            .and_then(|s| s.units.first())
+            .context("the south needs a unit")?;
+        std::fs::create_dir_all(keep)?;
+        let mut csv = std::fs::File::create(results)?;
+        writeln!(csv, "techs,packs,round,game_version,winner,south_hp_lost,north_hp_lost,set_up_as_asked,differences,replay")?;
+        let (south, north) = setup::projections(calibrations, setup::board_map(board))?;
+        // The session: the game, each half's empty view, and the unit's techs equipped and on.
+        type View = (image::RgbImage, image::RgbImage);
+        let mut session: Option<(crate::driver::Game, View, Vec<String>, Vec<String>)> = None;
+        let mut fights = 0;
+        for t in tries {
+            let name = if t.techs.is_empty() { "no techs".to_owned() } else { t.techs.join(" + ") };
+            let (mut packs, mut wrong) = (t.packs.min(north_units), 0);
+            loop {
+                report.line(&format!("[{name}] against {packs}"));
+                let asked = try_board(board, &t.techs, packs).map_err(anyhow::Error::msg)?;
+                // Techs are turned on in the panel, not on the unit's card.
+                let bare = try_board(board, &[], packs).map_err(anyhow::Error::msg)?;
+                if fights >= FIGHTS_PER_SESSION {
+                    session = None;
+                }
+                if let Some((game, reference, _, _)) = session.as_mut() {
+                    flow::clear_both(game)?;
+                    setup::place(game, &bare, &south, &north, None, Some(reference), replays, report)?;
+                } else {
+                    let equipped = crate::loadouts(replays)?
+                        .0
+                        .get(&unit.unit_id)
+                        .map(|l| l.iter().map(|(_, n)| n.clone()).collect())
+                        .unwrap_or_default();
+                    let options = Options { fresh: true, leave_out: false };
+                    let (game, set_up) =
+                        setup::set_up(&bare, calibrations, replays, options, report)?;
+                    session = Some((game, set_up.reference, equipped, Vec::new()));
+                    fights = 0;
+                }
+                let (game, _, equipped, on) = session.as_mut().context("no session")?;
+                setup::adjust_techs(game, &unit.name, &t.techs, equipped, on)?;
+                let file = flow::run_round_and_save(game, replays)?;
+                fights += 1;
+                let trial = Trial { distance: packs as i32 * 10, gap: 0, board: asked };
+                let row = read_fight(board, &trial, 1, &file, keep)?;
+                let opt = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
+                let ok = row.differences.iter().all(|d| slightly_off(d));
+                writeln!(
+                    csv,
+                    "{},{packs},{},{},{},{},{},{ok},{},{}",
+                    csv_field(&t.techs.join(" + ")),
+                    row.round,
+                    row.version,
+                    row.winner,
+                    opt(row.south_hp_lost),
+                    opt(row.north_hp_lost),
+                    csv_field(&row.differences.join("; ")),
+                    csv_field(&row.replay)
+                )?;
+                csv.flush()?;
+                if !ok || row.winner == "unknown" {
+                    report.line(&format!("  set up off: {}", row.differences.join("; ")));
+                    wrong += 1;
+                    if wrong >= SET_UP_TRIES {
+                        report.line(&format!("gave up on [{name}]"));
+                        break;
+                    }
+                    // The panel's state may not be what's kept here; start over from a known one.
+                    session = None;
+                    continue;
+                }
+                if row.winner == "south" {
+                    if packs == north_units {
+                        report.line(&format!("result [{name}]: beats {packs}, the most tried"));
+                        break;
+                    }
+                    packs = (packs + (packs / 2).max(2)).min(north_units);
+                } else {
+                    let score = cleared(packs, row.south_hp_lost.unwrap_or(0));
+                    report.line(&format!("result [{name}]: clears {score:.2} of {packs}"));
+                    break;
+                }
+            }
+        }
+        flow::tidy_replays();
+        Ok(())
     }
 
     /// Read a fight's replay: who won, and whether the board it recorded is the trial's.
@@ -985,6 +1305,69 @@ mod tests {
             .find(|o| o.half == Some(Half::South))
             .unwrap();
         assert_eq!((south.result.as_str(), south.hp_lost), ("Win", Some(0)));
+    }
+
+    #[test]
+    fn test_tries() {
+        let text = "x\n[try techs=\"\" packs=3]\n[try techs=\"Shockwave, Range Enhancement\" packs=4]\n";
+        let tries = parse_tries(text).unwrap();
+        assert_eq!(tries.len(), 2);
+        assert!(tries[0].techs.is_empty());
+        assert_eq!(tries[1].techs, ["Shockwave", "Range Enhancement"]);
+        assert_eq!(tries[1].packs, 4);
+        assert!(parse_tries("[try techs=\"a,b,c,d,e\" packs=1]").is_err());
+        assert!(parse_tries("[try techs=\"a\"]").is_err());
+        let board = Board::parse(DUEL).unwrap();
+        let b = try_board(&board, &tries[1].techs, 1).unwrap();
+        assert_eq!(b.sides[0].units[0].techs, tries[1].techs);
+        assert!(b.sides[1].units[0].techs.is_empty());
+        assert!(try_board(&board, &[], 2).is_err());
+        assert!(slightly_off("North: Fang at 4.5,11.0 landed at Fang at 4.5,10.0"));
+        assert!(!slightly_off("North: Fang at 4.5,14.0 landed at Fang at 0.5,18.0"));
+        assert!(!slightly_off("South: Arclight at -8.0,-2.0 landed at Arclight at -8.0,-3.0"));
+        assert!(!slightly_off("North: missing Fang at 4.5,11.0"));
+        assert!((cleared(4, 236) - 1.64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_packs() {
+        let code = r#"[board map="Railway Town" round=2]
+[side name="Arclight" half=south]
+[unit=Arclight at=-8,-2 level=1]
+[/side]
+[side name="Crawler" half=north]
+[unit=Crawler at=-7.5,8 level=1]
+[unit=Crawler at=-13.5,8 level=1]
+[unit=Crawler at=-1.5,8 level=1]
+[/side]
+[/board]"#;
+        let board = Board::parse(code).unwrap();
+        let sweep = Sweep::parse("[sweep move=north way=packs from=1 to=3]").unwrap();
+        let (trials, _) = trials(&board, &sweep).unwrap();
+        let counts: Vec<usize> = trials.iter().map(|t| t.board.sides[1].units.len()).collect();
+        assert_eq!(counts, [1, 2, 3]);
+        assert!(trials.iter().all(|t| t.board.sides[0].units.len() == 1));
+        assert_eq!(trials[0].gap, 80);
+        // More than the board lists, and counts that aren't whole, are refused.
+        let more = Sweep::parse("[sweep move=north way=packs from=1 to=4]").unwrap();
+        assert!(super::trials(&board, &more).unwrap_err().contains("lists 3"));
+        assert!(Sweep::parse("[sweep move=north way=packs from=0.5 to=3]").is_err());
+        assert_eq!(packs_result(&board, &sweep, 2, 3), "Arclight beats 2 Crawler, not 3");
+        assert_eq!(packs_result(&board, &sweep, 3, 4), "Arclight beats 3 Crawler, the most tried");
+        // Whatever the answer, the search finds it, in at most 4 fights out of 15.
+        for most in 0..=15 {
+            let (mut beaten, mut not_beaten, mut fights) = (0, 16, 0);
+            while let Some(n) = next_count(beaten, not_beaten) {
+                fights += 1;
+                if n <= most {
+                    beaten = n
+                } else {
+                    not_beaten = n
+                }
+            }
+            assert_eq!(beaten, most);
+            assert!(fights <= 4);
+        }
     }
 
     #[test]

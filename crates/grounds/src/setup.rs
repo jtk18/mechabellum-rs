@@ -457,6 +457,45 @@ mod driving {
         game.click(ui::TOOLS_CLOSE_RIGHT, 700);
     }
 
+    /// Turn on exactly `wanted` for one of your unit types, in the "Adjust Unit Tech" panel.
+    /// `equipped` and `on` are the session's state, which starts from the account's own loadout
+    /// with nothing on; changes here last only for the session.
+    pub fn adjust_techs(
+        game: &mut Game,
+        unit: &str,
+        wanted: &[String],
+        equipped: &mut Vec<String>,
+        on: &mut Vec<String>,
+    ) -> Result<()> {
+        let panel = crate::tech_panel(unit)
+            .with_context(|| format!("where {unit}'s techs are in the panel isn't known"))?;
+        if let Some(t) = wanted.iter().find(|t| panel.button(t).is_none()) {
+            bail!("{unit} has no tech {t:?} in the panel");
+        }
+        let clicks = crate::tech_clicks(wanted, equipped, on);
+        if clicks.is_empty() {
+            return Ok(());
+        }
+        open_tools(game)?;
+        game.click(ui::TOOLS_ADJUST_TECH, 1200);
+        if panel.scroll > 0 {
+            game.wheel_at(ui::TECH_PANEL_SCROLL, -panel.scroll);
+        }
+        for c in &clicks {
+            let (crate::TechClick::Toggle(t) | crate::TechClick::Equip(t)) = c;
+            let Some(at) = panel.button(t) else {
+                bail!("{unit} has no tech {t:?} in the panel");
+            };
+            match c {
+                crate::TechClick::Toggle(_) => game.click(at, 500),
+                crate::TechClick::Equip(_) => game.right_click(at, 500),
+            }
+        }
+        game.click(ui::TECH_PANEL_CONFIRM, 800);
+        close_tools(game);
+        Ok(())
+    }
+
     /// Place the board's units, buildings and devices in the running Testing Grounds, side by
     /// side, with their levels, techs, items and turns. `reference` is each half's empty view
     /// (south, north) from just after clearing, to correct camera drift against; `limit` stops
@@ -607,8 +646,19 @@ mod driving {
                         ui::SPAWN_PAD,
                     ];
                     std::thread::sleep(std::time::Duration::from_millis(800));
-                    let ((dx, dy), fit) =
+                    // An impossible shift means the match failed (something over a landmark);
+                    // look again before giving up on it.
+                    let far = |s: &((f64, f64), f64)| s.0 .0.hypot(s.0 .1) > 80.0;
+                    let mut shift =
                         crate::camera_shift(reference, &game.screenshot()?, &landmarks);
+                    for _ in 0..3 {
+                        if !far(&shift) {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        shift = crate::camera_shift(reference, &game.screenshot()?, &landmarks);
+                    }
+                    let ((dx, dy), fit) = shift;
                     if dx.hypot(dy) > 80.0 {
                         report.line(&format!(
                             "  (camera seems {dx},{dy} px off, too far to trust; not correcting)"

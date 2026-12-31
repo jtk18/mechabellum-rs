@@ -30,7 +30,7 @@ The `[sweep]` line says which side moves and which distances to fight:
 | Attribute | Means |
 |---|---|
 | `move` | `north` or `south`: the side that moves. Every unit of it moves by the same amount, so a group keeps its shape. |
-| `way` | `back` (the default): straight back from the middle, distances along the board. `across`: sideways, away from a unit beside it in a flank column, distances across the board (see Flanks below). |
+| `way` | `back` (the default): straight back from the middle, distances along the board. `across`: sideways, away from a unit beside it in a flank column, distances across the board (see Flanks below). `packs`: nothing moves; `from` and `to` are how many of that side's units stand on the board (see How many packs below). |
 | `from`, `to` | The nearest and farthest distance, in squares. |
 | `step` | Squares between distances: a whole number, since units stand on the grid. Default 1. |
 | `repeats` | Fights at each distance, 1 to 50. Default 1. `--repeats N` on the command line overrides it. |
@@ -77,6 +77,37 @@ camera doesn't move: on Railway Town, the north's column on the left edge from t
 about 17 squares into the south's half, and the south's on the right edge, the same distance
 into the north's. None of this has been checked on game 2.2.0 yet; the set-up check will say
 whether the units landed where asked.
+
+### How many packs
+
+`way=packs` asks how many of the moving side's units the other side beats. The board lists the most
+units wanted, and `[sweep move=north way=packs from=1 to=15]` fights the first so many of them,
+halving the range each time instead of trying every number, with `repeats` fights at each number tried.
+
+### Sets of techs
+
+`grounds techs FILE` asks the same question for several sets of techs on the south's unit. The file
+holds a board with every pack that may be needed, and one line per set, with how many packs to send first:
+
+```text
+[try techs="Armor Enhancement, Shockwave" packs=9]
+[try techs="" packs=4]
+```
+
+A unit equips at most 4 techs. After a win the set faces more packs (half as many again, at least 2
+more), until it loses or has beaten every pack listed. A fight set up wrong is fought again, up to 3
+times; a pack standing up to 2 squares off its spot is accepted, and listed in the results.
+
+`grounds` turns the techs on in Testing Grounds Tools, so they needn't be in the account's own
+loadout, but the account must have unlocked them. It knows the panel's layout for 12 units:
+Crawler, Fang, Hound, Arclight, Mustang, Sledgehammer, Stormcaller, Fire Badger, Tarantula, Wraith,
+Typhoon and Vulcan.
+
+`results.csv` has a line per fight: `techs`, `packs`, `round`, `game_version`, `winner`,
+`south_hp_lost`, `north_hp_lost`, `set_up_as_asked`, `differences` and `replay`. In a lost fight each
+level 1 Crawler or Fang pack still standing costs the south 100 reactor HP, so `packs` less
+`south_hp_lost` / 100 is about how many it cleared. That understates a set sent far more packs than it
+can beat, so compare sets on the smallest fight each one lost.
 
 ## What can be set
 

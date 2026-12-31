@@ -1,0 +1,42 @@
+# Vulcan's techs against packs of Crawlers
+
+One level 1 Vulcan. Each [try] line turns its techs on and sends that many packs, the first so
+many listed; after a win it sends more, until the Vulcan loses.
+
+```text
+[try techs="Ignite" packs=13]
+[try techs="Range Enhancement" packs=13]
+[try techs="Incendiary Bomb" packs=13]
+[try techs="Scorching Fire" packs=13]
+[try techs="Best Partner" packs=13]
+[try techs="Sticky Oil Bomb" packs=13]
+[try techs="Armor Enhancement" packs=13]
+[board map="Railway Town" round=2]
+[side name="Vulcan" half=south]
+[unit="Vulcan" at=-8,-3 level=1]
+[/side]
+[side name="Crawler" half=north]
+[unit=Crawler at=-7.5,8 level=1]
+[unit=Crawler at=-13.5,8 level=1]
+[unit=Crawler at=-1.5,8 level=1]
+[unit=Crawler at=-19.5,8 level=1]
+[unit=Crawler at=4.5,8 level=1]
+[unit=Crawler at=-7.5,11 level=1]
+[unit=Crawler at=-13.5,11 level=1]
+[unit=Crawler at=-1.5,11 level=1]
+[unit=Crawler at=-19.5,11 level=1]
+[unit=Crawler at=-25.5,8 level=1]
+[unit=Crawler at=10.5,8 level=1]
+[unit=Crawler at=-25.5,11 level=1]
+[unit=Crawler at=10.5,11 level=1]
+[unit=Crawler at=-7.5,14 level=1]
+[unit=Crawler at=-13.5,14 level=1]
+[unit=Crawler at=-19.5,14 level=1]
+[unit=Crawler at=-25.5,14 level=1]
+[unit=Crawler at=10.5,14 level=1]
+[unit=Crawler at=-19.5,17 level=1]
+[unit=Crawler at=-25.5,17 level=1]
+[unit=Crawler at=-7.5,17 level=1]
+[/side]
+[/board]
+```

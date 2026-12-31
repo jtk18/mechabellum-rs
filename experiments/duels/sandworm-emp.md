@@ -23,3 +23,21 @@ the Wasps, and turning that one tech off brings its attacks back. Kinetic Core (
 every 10 m moved) doesn't cause the loop; it keeps the Sandworm alive long enough to show it.
 Why it surfaces at all while it can't attack is a guess: perhaps the tech comes back
 underground, so it picks a Wasp again and loses the tech on surfacing.
+
+**Board code** for the second fight, the loop. For the others, drop the Wasps' techs (first), the
+Kinetic Core (third) or Electromagnetic Shot (fourth). The fights were set up by hand, so this was
+written from the set-up above, not run.
+
+```text
+[board map="Railway Town" round=2]
+[side name="Sandworm" half=south]
+[unit=Sandworm at=0,-26 level=3 techs="Anti-Aerial, Burrow Maintenance" items="Kinetic Core"]
+[/side]
+[side name="Wasp" half=north]
+[unit=Wasp at=-10.5,22 level=3 techs="Energy Shield, Range Enhancement, Elite Marksman, Electromagnetic Shot"]
+[unit=Wasp at=-3.5,22 level=3 techs="Energy Shield, Range Enhancement, Elite Marksman, Electromagnetic Shot"]
+[unit=Wasp at=3.5,22 level=3 techs="Energy Shield, Range Enhancement, Elite Marksman, Electromagnetic Shot"]
+[unit=Wasp at=10.5,22 level=3 techs="Energy Shield, Range Enhancement, Elite Marksman, Electromagnetic Shot"]
+[/side]
+[/board]
+```

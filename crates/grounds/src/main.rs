@@ -152,6 +152,9 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Try sets of techs on the south's unit: for each [try ...] line, how many of the north's
+    /// packs it clears (docs/duels.md)
+    Techs { file: PathBuf },
     /// Spawn a unit and drop it at each screen point (reference pixels, "x,y"), for calibration
     Drop {
         #[arg(long, default_value = "Crawler")]
@@ -248,6 +251,7 @@ fn sweep(file: &PathBuf, plan: bool, repeats: Option<u32>, out: Option<PathBuf>)
     let way = match spec.way {
         sweep::Way::Back => "back",
         sweep::Way::Across => "across",
+        sweep::Way::Packs => "not at all, by number of units",
     };
     println!(
         "{} distances, {} fights each, moving {moving} {way}:",
@@ -268,6 +272,10 @@ fn sweep(file: &PathBuf, plan: bool, repeats: Option<u32>, out: Option<PathBuf>)
                 )
             })
             .collect();
+        if spec.way == sweep::Way::Packs {
+            println!("{:>4} packs: {}", t.distance / 10, at.join(", "));
+            continue;
+        }
         println!(
             "{:>6.1} squares apart ({:>5.1} between edges): {}",
             f64::from(t.distance) / 10.0,
@@ -299,7 +307,11 @@ fn sweep(file: &PathBuf, plan: bool, repeats: Option<u32>, out: Option<PathBuf>)
             &dir.join("replays"),
             &Print,
         )?;
-        let summary = sweep::summary(&board, &rows);
+        let summary = if spec.way == sweep::Way::Packs {
+            sweep::packs_summary(&rows)
+        } else {
+            sweep::summary(&board, &rows)
+        };
         std::fs::write(dir.join("summary.txt"), &summary)?;
         println!("\n{summary}");
         Ok(())
@@ -534,6 +546,29 @@ fn main() -> Result<()> {
             let mut game = mechabellum_grounds::driver::Game::find()?;
             mechabellum_grounds::flow::clear_both(&mut game)?;
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        Command::Techs { file } => {
+            use mechabellum_grounds::sweep;
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            let board = Board::parse(&text)?;
+            let tries = sweep::parse_tries(&text).map_err(anyhow::Error::msg)?;
+            let dir = default_sweep_dir(&file);
+            std::fs::create_dir_all(&dir)?;
+            std::fs::copy(&file, dir.join("experiment.txt"))?;
+            println!("results go to {}", dir.display());
+            sweep::run_tries(
+                &board,
+                &tries,
+                &calibrations(),
+                &replay_dir(),
+                &dir.join("results.csv"),
+                &dir.join("replays"),
+                &Print,
+            )?;
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        Command::Techs { .. } => bail!("trying techs needs the game, on Windows or macOS"),
         Command::Sweep {
             file,
             plan,
