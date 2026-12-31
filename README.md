@@ -30,9 +30,9 @@ The desktop app, with player names replaced by "You" and "Opponent N".
 
 ![Loadout view](docs/screenshots/loadout.png)
 
-**Settings**: sharing with a community server, Steam sign-in, tray start, and updates.
-
-![Settings view](docs/screenshots/settings.png)
+**Settings**: tray start, your account, colors, and updates. Sharing with a community server is
+built but not open yet, so Settings says it's coming later; a copy already set up to share keeps
+the form (`SHARING_OPEN` in `apps/desktop/src/sharing.ts`).
 
 ## Parser
 
@@ -128,8 +128,8 @@ corroboration work as before.
 
 With `--require-auth` and `--public-url https://mechabellum-stats.com`, members get their own keys:
 
-- **Desktop app:** Settings, Sharing, "Sign in with Steam". The browser goes to `/auth/steam`,
-  then Steam; Steam sends it back, the server checks the answer with Steam, and the browser lands
+- **Desktop app** (hidden until sharing opens): Settings, "Sign in with Steam". The browser goes
+  to `/auth/steam`, then Steam; Steam sends it back, the server checks the answer with Steam, and the browser lands
   on the app's own server (`127.0.0.1:8765/auth/steam/done`) with a one-time code. The app trades
   the code and a verifier only it holds (PKCE) for a key at `POST /api/auth/redeem`, saves it and
   turns sharing on. The key never passes through the browser.

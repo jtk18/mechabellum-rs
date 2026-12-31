@@ -284,8 +284,8 @@
       </div>
     </section>
 
-    <section id="view-sharing" class="sharing-view" hidden aria-labelledby="sharing-title">
-      <div class="panel sharing-panel">
+    <section id="view-sharing" class="sharing-view sharing-closed" hidden aria-label="Settings">
+      <div class="panel sharing-panel" id="sharing-panel" hidden>
         <h2 id="sharing-title">Share your matches</h2>
         <p class="sharing-intro">
           Send your replays to a community stats server. Other players' names are removed before
@@ -324,7 +324,7 @@
       </div>
 
       <div class="sharing-side">
-      <div class="panel sharing-panel">
+      <div class="panel sharing-panel" id="sync-panel" hidden>
         <h2>Progress</h2>
         <div class="sync-progress" id="sync-progress">
           <div class="sync-bar" aria-hidden="true"><span id="sync-bar-fill"></span></div>
@@ -344,6 +344,7 @@
           <span>Start when I sign in, in the tray</span>
         </label>
         <p class="panel-note">It keeps collecting replays and ratings while the window is closed.</p>
+        <p class="error" id="autostart-error" role="alert" hidden></p>
         <label class="palette-choice">
           <span>Your account</span>
           <select id="my-account"></select>
@@ -373,6 +374,12 @@
           <button type="button" id="update-check" class="quiet">Check now</button>
         </div>
         <p class="panel-note" id="update-line" aria-live="polite"></p>
+      </div>
+
+      <div class="panel sharing-panel" id="sharing-later" hidden>
+        <h2>Sharing <small>coming later</small></h2>
+        <p class="panel-note">Sharing matches with a community stats server isn't open yet. Your
+          replays and stats stay on this computer.</p>
       </div>
       </div>
     </section>

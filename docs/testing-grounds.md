@@ -342,7 +342,8 @@ Game 2.1.0 moved the main menu: the Standard Versus card is now the top one of t
 MECHABELLUM logo in the top-left corner. Standard Versus, Solo, the presets and the sandbox are
 unchanged.
 
-Not run yet: any of this on Windows (the driver changes there weren't compiled here).
+Not run then: any of this on Windows. It has been built and used there since (December 2026,
+game 2.2.1).
 
 ## Research Center blueprints
 

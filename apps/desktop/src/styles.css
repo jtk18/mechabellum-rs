@@ -1594,6 +1594,18 @@ h1 {
   }
 }
 
+/* Without the sharing form, the remaining panels take the full width. */
+.sharing-view.sharing-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 901px) {
+  .sharing-closed .sharing-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
 .sharing-panel h2 {
   margin-top: 0;
 }

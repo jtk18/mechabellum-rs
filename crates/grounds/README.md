@@ -117,8 +117,8 @@ The details, measurements and checks are in [docs/testing-grounds.md](../../docs
   fights, and the front edge a square from the middle. Research, specialists and the Equipment
   tab aren't set up by it yet. The result, a level 2 Sabertooth against a level 2 Rhino, is in
   [experiments/duels/sabertooth-vs-rhino.md](../../experiments/duels/sabertooth-vs-rhino.md).
-- The Windows build hasn't been compiled since the macOS driver arrived, nor the stop and the
-  panel run there.
+- **Windows, game 2.2.1 (December 2026):** builds and runs again since the macOS driver arrived.
+  The mouse-move stop and the desktop app's panel have no recorded check there.
 
 ## As a library
 

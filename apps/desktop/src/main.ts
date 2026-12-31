@@ -1089,6 +1089,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   setupTooltip();
   // Not awaited, and first: the update banner shouldn't wait on the stats, or fail with them.
   setupUpdates().catch((e) => console.warn("updates:", e));
+  // Not awaited for the same reason: a computer that shares can always reach the switch.
+  setupSharing().catch((e) => console.warn("sharing:", e));
   for (const tab of document.querySelectorAll<HTMLElement>(".tab")) {
     tab.addEventListener("click", () => showView(tab.dataset.view as View));
   }
@@ -1138,7 +1140,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   await refreshStatus();
   await refreshFacets();
   await refreshStats();
-  await setupSharing();
   // Keep the status line fresh, and catch up on any change an event didn't announce.
   window.setInterval(refreshStatus, 2000);
   // A window hidden in the tray may not run timers; catch up as soon as it's shown.

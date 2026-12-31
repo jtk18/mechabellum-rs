@@ -26,10 +26,24 @@ interface SyncRejection {
 /// The community server signing in uses when no address is filled in.
 const COMMUNITY_SERVER = "https://mechabellum-stats.com";
 
+/// Whether Settings offers sharing to everyone. While it's false, Settings says sharing is coming
+/// later, except on a computer where it's already set up: that one keeps the form, so sharing
+/// can still be changed or turned off there.
+const SHARING_OPEN: boolean = false;
+
 let saved: SyncSettings = { enabled: false, server: "", key: "" };
 let lastRejected = -1;
 
 const ready = (s: SyncSettings) => s.enabled && s.server.trim() !== "" && s.key.trim() !== "";
+const configured = (s: SyncSettings) =>
+  s.enabled || s.server.trim() !== "" || s.key.trim() !== "";
+
+function showSharing(shown: boolean) {
+  $("sharing-panel").hidden = !shown;
+  $("sync-panel").hidden = !shown;
+  $("sharing-later").hidden = shown;
+  $("view-sharing").classList.toggle("sharing-closed", !shown);
+}
 
 function formValues(): SyncSettings {
   return {
@@ -107,6 +121,7 @@ async function refreshStatus() {
 export async function setupSharing() {
   saved = await invoke<SyncSettings>("sync_settings");
   fillForm(saved);
+  showSharing(SHARING_OPEN || configured(saved));
 
   const form = $<HTMLFormElement>("sharing-form");
   const note = $("sync-saved");
@@ -166,12 +181,15 @@ export async function setupSharing() {
 
   const autostart = $<HTMLInputElement>("autostart");
   autostart.checked = await invoke<boolean>("autostart_enabled").catch(() => false);
+  const autostartError = $("autostart-error");
   autostart.addEventListener("change", async () => {
+    autostartError.hidden = true;
     try {
       await invoke("set_autostart", { enabled: autostart.checked });
     } catch (e) {
       autostart.checked = !autostart.checked;
-      note.textContent = `Couldn't change starting with the computer: ${e}`;
+      autostartError.textContent = `Couldn't change starting with the computer: ${e}`;
+      autostartError.hidden = false;
     }
   });
 
