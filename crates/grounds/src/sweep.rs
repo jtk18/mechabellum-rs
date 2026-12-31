@@ -669,9 +669,19 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
 pub struct Try {
     pub techs: Vec<String>,
     pub packs: usize,
+    /// How many more to send after a win; half as many again, at least 2, when not given.
+    pub step: Option<usize>,
 }
 
-/// The `[try techs="A, B" packs=4]` lines of a file for `grounds techs`, in order.
+impl Try {
+    /// How many units to send after beating `packs`, of the `most` the board lists.
+    pub fn next(&self, packs: usize, most: usize) -> usize {
+        (packs + self.step.unwrap_or((packs / 2).max(2))).min(most)
+    }
+}
+
+/// The `[try techs="A, B" packs=4 step=1]` lines of a file for `grounds techs`, in order; `step`
+/// may be left out.
 pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
     let mut out = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| l.starts_with("[try ")) {
@@ -688,13 +698,20 @@ pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
         if techs.len() > 4 {
             return Err(format!("{line}: a unit equips at most 4 techs"));
         }
-        let packs = quoted
-            .1
-            .split_once("packs=")
-            .and_then(|(_, n)| n.trim_end_matches(']').trim().parse().ok())
-            .filter(|n| *n > 0)
-            .ok_or_else(|| format!("{line}: needs packs="))?;
-        out.push(Try { techs, packs });
+        let number = |key: &str| {
+            quoted
+                .1
+                .trim_end_matches(']')
+                .split_whitespace()
+                .find_map(|w| w.strip_prefix(key))
+                .map(|n| n.parse().ok().filter(|n| *n > 0))
+        };
+        let packs = number("packs=").flatten().ok_or_else(|| format!("{line}: needs packs="))?;
+        let step = match number("step=") {
+            Some(None) => return Err(format!("{line}: step= takes a whole number from 1")),
+            step => step.flatten(),
+        };
+        out.push(Try { techs, packs, step });
     }
     if out.is_empty() {
         return Err("no [try ...] lines found".into());
@@ -1036,7 +1053,7 @@ mod driving {
                         report.line(&format!("result [{name}]: beats {packs}, the most tried"));
                         break;
                     }
-                    packs = (packs + (packs / 2).max(2)).min(north_units);
+                    packs = t.next(packs, north_units);
                 } else {
                     let score = cleared(packs, row.south_hp_lost.unwrap_or(0));
                     report.line(&format!("result [{name}]: clears {score:.2} of {packs}"));
@@ -1317,6 +1334,10 @@ mod tests {
         assert_eq!(tries[1].packs, 4);
         assert!(parse_tries("[try techs=\"a,b,c,d,e\" packs=1]").is_err());
         assert!(parse_tries("[try techs=\"a\"]").is_err());
+        assert_eq!((tries[1].step, tries[1].next(4, 21), tries[1].next(4, 5)), (None, 6, 5));
+        let one = &parse_tries("[try techs=\"a\" packs=1 step=1]").unwrap()[0];
+        assert_eq!((one.packs, one.next(1, 4)), (1, 2));
+        assert!(parse_tries("[try techs=\"a\" packs=1 step=0]").is_err());
         let board = Board::parse(DUEL).unwrap();
         let b = try_board(&board, &tries[1].techs, 1).unwrap();
         assert_eq!(b.sides[0].units[0].techs, tries[1].techs);

@@ -95,7 +95,7 @@ holds a board with every pack that may be needed, and one line per set, with how
 ```
 
 A unit equips at most 4 techs. After a win the set faces more packs (half as many again, at least 2
-more), until it loses or has beaten every pack listed. A fight set up wrong is fought again, up to 3
+more, or `step=` more if the line gives it), until it loses or has beaten every pack listed. A fight set up wrong is fought again, up to 3
 times; a pack standing up to 2 squares off its spot is accepted, and listed in the results.
 
 `grounds` turns the techs on in Testing Grounds Tools, so they needn't be in the account's own

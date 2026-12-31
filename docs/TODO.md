@@ -295,6 +295,8 @@ Commit each step once it's verified.
 38. **Techs against chaff, the rest** (2026-12-31): [the first units](../experiments/duels/techs/README.md)
     are done; still to run are those its tables lack among the 12 units `grounds techs` knows, a repeat
     of each deciding fight, and more than 21 packs for the sets that beat them all.
+39. **Medium killers, anti-air, anti-missile** (2026-12-31): 94 files queued by
+    [the queue scripts](../experiments/duels/tools/README.md); their READMEs hold the results so far.
 
 ## Housekeeping
 
