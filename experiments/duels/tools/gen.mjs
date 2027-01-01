@@ -33,21 +33,26 @@ export function counts(a, b) {
 }
 
 // Centers for n of a unit: rows across the left of the board, clear of the side edge (29) and of
-// the spawn pads at 0,16 and 0,-16. `front` is the first row's distance from the middle.
-export function place(unit, n, front) {
+// the spawn pads at 0,16 and 0,-16. `apart` leaves a square between 5-wide units too. `front` is the first row's distance from the middle.
+export function place(unit, n, front, apart = false) {
   const [, w, d] = UNITS[unit];
-  const [left, right] = [-29, -3];
+  // A long row at the front has room to the right too, and needs a square between units: placed
+  // side by side, a slip of a square makes the game refuse the next one.
+  const [left, right] = [-29, front < 6 && n > 3 ? 9 : -3];
   const perRow = Math.floor((right - left) / w);
   const out = [];
   for (let row = 0; out.length < n; row++) {
     const k = Math.min(perRow, n - out.length);
-    const step = k > 1 ? Math.min(w < 5 ? w + 1 : w, Math.floor((right - left - w) / (k - 1))) : 0;
+    const step = k > 1 ? Math.min(w < 5 || right > 0 || apart ? w + 1 : w, Math.floor((right - left - w) / (k - 1))) : 0;
     // The middle of the row near x=-8 if it fits there, else as far right as it does.
     const half = (step * (k - 1)) / 2;
     const middle = Math.max(left + half + w / 2, Math.min(-8, right - half - w / 2));
     const first = Math.floor(middle - half) + (w % 2 ? 0.5 : 0);
     const x0 = first + step * (k - 1) + w / 2 > right ? first - 1 : first;
-    for (let i = 0; i < k; i++) out.push([x0 + step * i, front + row * d]);
+    // At the front of a zone the camera sees no further left than about x=-18.5, and the spawn pad is
+    // well behind, so a long row slides right.
+    const slide = front < 6 ? Math.max(0, Math.ceil(-18.5 - x0)) : 0;
+    for (let i = 0; i < k; i++) out.push([x0 + slide + step * i, front + row * d]);
   }
   return out;
 }
@@ -77,7 +82,7 @@ further back each fight. ${about} See [README.md](README.md).
 ${unitLines(a, place(a, i, front), -1)}
 [/side]
 [side name="${b}" half=north]
-${unitLines(b, place(b, j, from - front), 1)}
+${unitLines(b, place(b, j, from - front, j > 2), 1)}
 [/side]
 [/board]
 \`\`\`

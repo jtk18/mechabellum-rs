@@ -1,20 +1,23 @@
 // Fights a queue of experiment files in the game, unattended (Windows). Run from the repo's root:
-//   node experiments/duels/tools/queue.mjs [queue.txt] [--until 2027-01-01T10:00]
+//   node experiments/duels/tools/queue.mjs [queue.txt] [--until 2027-01-01T10:00] [--now]
 // Each line of the queue is an experiment file: one with [try ...] lines goes to `grounds techs`,
 // any other to `grounds sweep`. What's already done is skipped, so a stopped queue can be run again.
 //
 // Moving the mouse stops the fight at hand; the queue goes on once nobody has touched the
-// computer for 10 minutes. On battery it waits for the charger. No new file starts within 20
+// computer for 10 minutes. It starts the same way, unless --now says not to wait. On battery it waits for the charger. No new file starts within 20
 // minutes of --until, and one still going 5 minutes before it is stopped. A file named `stop` in
 // the state folder ends the queue after the file at hand. At the end it closes the game.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { fights } from './results.mjs';
 
 const args = process.argv.slice(2);
 const untilAt = args.indexOf('--until');
 const until = untilAt < 0 ? Infinity : new Date(args.splice(untilAt, 2)[1]).getTime();
 if (Number.isNaN(until)) throw new Error('--until takes a date and time, like 2027-01-01T10:00');
+const nowAt = args.indexOf('--now');
+if (nowAt >= 0) args.splice(nowAt, 1);
 const list = args[0] ?? 'experiments/duels/tools/queue.txt';
 const GROUNDS = path.resolve('target/release/grounds.exe');
 const STATE = 'experiments/duels/results/queue'; // ignored by git, like every results folder
@@ -58,34 +61,42 @@ async function waitFor(what, ready) {
   log('going on');
 }
 
-// Whether the file's newest results answer it: each distance fought as asked, or each set of
-// techs fought until it lost or beat the most listed.
-function complete(file) {
-  const dir = path.join(path.dirname(file), 'results', path.basename(file, '.md'));
-  if (!fs.existsSync(dir)) return false;
+// Whether the file's results answer it: each distance fought as asked, or each set of techs
+// fought until it lost or beat the most listed.
+const complete = file => progress(file).complete;
+// For a file of [try ...] lines, `skip` is how many of the first ones are answered; for a sweep,
+// `missing` is the distances that aren't.
+function progress(file) {
   const text = fs.readFileSync(file, 'utf8');
-  const rows = fs.readdirSync(dir).flatMap(d => {
-    const [csv, asked] = ['results.csv', 'experiment.txt'].map(n => path.join(dir, d, n));
-    // Only runs of the file as it is now.
-    if (!fs.existsSync(csv) || !fs.existsSync(asked) || fs.readFileSync(asked, 'utf8').replace(/\r/g, '') !== text.replace(/\r/g, '')) return [];
-    const [head, ...lines] = fs.readFileSync(csv, 'utf8').trim().split(/\r?\n/).map(l => l.split(','));
-    return lines.map(l => Object.fromEntries(head.map((h, i) => [h, l[i]])));
-  }).filter(r => r.set_up_as_asked === 'true' && r.winner !== 'unknown');
+  const rows = fights(file);
   const tries = [...text.matchAll(/^\[try techs="(.*?)"/gm)].map(m => m[1].split(',').map(t => t.trim()).filter(Boolean).join(' + '));
   if (tries.length) {
     const most = text.split('half=north')[1].match(/^\[unit=/gm).length;
-    return tries.every(t => rows.some(r => r.techs === t && (r.winner !== 'south' || Number(r.packs) === most)));
+    const open = tries.findIndex(t => !rows.some(r => r.techs === t && (r.winner !== 'south' || Number(r.packs) === most)));
+    return { complete: open < 0, skip: Math.max(0, open) };
   }
   const [from, to, step] = ['from', 'to', 'step'].map(k => Number(text.match(new RegExp(` ${k}=([\\d.]+)`))[1]));
-  for (let d = from; d <= to; d += step) if (!rows.some(r => Number(r.distance_squares) === d)) return false;
-  return true;
+  const missing = [];
+  for (let d = from; d <= to; d += step) if (!rows.some(r => Number(r.distance_squares) === d)) missing.push(d);
+  return { complete: !missing.length, skip: 0, missing };
 }
 
 function fight(file) {
   const kind = /^\[try /m.test(fs.readFileSync(file, 'utf8')) ? 'techs' : 'sweep';
   const out = `${STATE}/${path.basename(path.dirname(file))}-${path.basename(file, '.md')}.txt`;
   const fd = fs.openSync(out, 'w');
-  const child = spawn(GROUNDS, [kind, file], { stdio: ['ignore', fd, fd], windowsHide: true });
+  const { skip, missing } = progress(file);
+  const args = [kind, file];
+  if (skip) args.push('--skip', String(skip));
+  // Distances fought already aren't fought again: ask only from the first missing to the last.
+  if (kind === 'sweep' && missing?.length) {
+    const part = `${STATE}/part.md`;
+    fs.writeFileSync(part, fs.readFileSync(file, 'utf8').replace(/ from=\S+ to=\S+/, ` from=${missing[0]} to=${missing.at(-1)}`));
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    args[1] = part;
+    args.push('--out', path.join(path.dirname(file), 'results', path.basename(file, '.md'), `${stamp}-windows`));
+  }
+  const child = spawn(GROUNDS, args, { stdio: ['ignore', fd, fd], windowsHide: true });
   const timer = setTimeout(() => child.kill(), Math.min(LONGEST, until - END_MARGIN - Date.now()));
   return new Promise(done => child.on('close', () => {
     clearTimeout(timer);
@@ -100,6 +111,7 @@ spawn('powershell.exe', ['-NoProfile', '-Command', `Add-Type 'using System.Runti
 if (fs.existsSync(STOP)) fs.unlinkSync(STOP);
 const files = fs.readFileSync(list, 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
 log(`queue: ${files.length} files, ${files.filter(complete).length} already done`);
+if (nowAt < 0) await waitFor('10 quiet minutes', () => idle() > IDLE);
 for (const [n, file] of files.entries()) {
   for (let t = 1; t <= TRIES && !complete(file); t++) {
     if (over()) await finish('out of time or asked to stop');

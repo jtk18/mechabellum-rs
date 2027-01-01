@@ -103,6 +103,8 @@ loadout, but the account must have unlocked them. It knows the panel's layout fo
 Crawler, Fang, Hound, Arclight, Mustang, Sledgehammer, Stormcaller, Fire Badger, Tarantula, Wraith,
 Typhoon and Vulcan.
 
+A run that stopped goes on with `--skip N`, leaving out the first N `[try ...]` lines.
+
 `results.csv` has a line per fight: `techs`, `packs`, `round`, `game_version`, `winner`,
 `south_hp_lost`, `north_hp_lost`, `set_up_as_asked`, `differences` and `replay`. In a lost fight each
 level 1 Crawler or Fang pack still standing costs the south 100 reactor HP, so `packs` less

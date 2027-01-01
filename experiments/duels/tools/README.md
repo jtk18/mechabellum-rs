@@ -5,8 +5,9 @@ Node scripts, no packages; run them from the repo's root. The queue drives the g
 | Script | Does |
 |---|---|
 | `gen.mjs` | Writes the experiment files of a set (unit prices and footprints, who meets whom) and `queue.txt`. |
-| `queue.mjs [file] [--until TIME]` | Fights every file in the queue, skipping what's done. Starts the game if needed, waits for the charger and for a quiet mouse, retries, keeps the computer awake, and closes the game at the end. |
+| `queue.mjs [file] [--until TIME] [--now]` | Fights every file in the queue, skipping what's done. Starts the game if needed, waits for the charger and for 10 quiet minutes (`--now` starts at once), retries, keeps the computer awake, and closes the game at the end. |
 | `watch.sh [seconds]` | Waits on the queue's log and returns when something needs a look. |
+| `results.mjs` | Reads the recorded fights, for the other two. |
 | `summarize.mjs [folder]` | Puts the results so far into each set's README. |
 
 ```sh

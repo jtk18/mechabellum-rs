@@ -1,24 +1,12 @@
 // Puts the results so far into each set's README, between its results markers.
 //   node experiments/duels/tools/summarize.mjs [folder...]     (default: the sets gen.mjs writes)
 import fs from 'node:fs';
-import path from 'node:path';
+import { fights } from './results.mjs';
 
 const folders = process.argv.slice(2);
 if (!folders.length) folders.push('medium-killers', 'air', 'missiles');
 const [BEGIN, END] = ['<!-- results: summarize.mjs -->', '<!-- end of results -->'];
 
-// Every fight of a file as it is now that was set up as asked.
-function fights(file) {
-  const dir = path.join(path.dirname(file), 'results', path.basename(file, '.md'));
-  if (!fs.existsSync(dir)) return [];
-  const text = fs.readFileSync(file, 'utf8');
-  return fs.readdirSync(dir).sort().flatMap(d => {
-    const [csv, asked] = ['results.csv', 'experiment.txt'].map(n => path.join(dir, d, n));
-    if (!fs.existsSync(csv) || !fs.existsSync(asked) || fs.readFileSync(asked, 'utf8').replace(/\r/g, '') !== text.replace(/\r/g, '')) return [];
-    const [head, ...lines] = fs.readFileSync(csv, 'utf8').trim().split(/\r?\n/).map(l => l.split(','));
-    return lines.map(l => ({ day: d.slice(0, 8), ...Object.fromEntries(head.map((h, i) => [h, l[i]])) }));
-  }).filter(r => r.set_up_as_asked === 'true' && r.winner !== 'unknown');
-}
 const count = (text, half) => text.split(`half=${half}`)[1].split('[/side]')[0].match(/^\[unit=/gm).length;
 
 for (const folder of folders) {
@@ -44,10 +32,12 @@ for (const folder of folders) {
       ladders += '\n';
       continue;
     }
+    // Fights with a unit off its spot, in brackets, count only where there's no clean one.
     // W: the first unit won, l: the second, =: a draw, several fights as W/l, ?: none valid yet.
     const from = Number(text.match(/ from=([\d.]+)/)[1]);
     const cell = rows.length ? [0, 8, 16].map(d => {
-      const w = rows.filter(r => Number(r.distance_squares) === from + d).map(r => ({ south: 'W', north: 'l' })[r.winner] ?? '=');
+      const w = rows.filter(r => Number(r.distance_squares) === from + d).map(r => [({ south: 'W', north: 'l' })[r.winner] ?? '=', r.off])
+        .filter(([, off], _, all) => !off || all.every(([, o]) => o)).map(([v, off]) => (off ? `(${v})` : v));
       return w.length ? [...new Set(w)].length === 1 ? w[0] : w.join('/') : '?';
     }).join(' ') : '';
     duels.push({ a: `${a} (${count(text, 'south')})`, name: a, b, n: count(text, 'north'), cell });
@@ -55,7 +45,8 @@ for (const folder of folders) {
   let md = '';
   if (all.length) {
     const days = all.map(r => r.day.replace(/(\d{4})(\d\d)/, '$1-$2-')).sort();
-    md += `${all.length} fight${all.length > 1 ? 's' : ''} set up as asked, game build ${[...new Set(all.map(r => r.game_version))].join(' and ')}, ${days[0]}${days.at(-1) !== days[0] ? ` to ${days.at(-1)}` : ''}.\n\n`;
+    const clean = all.filter(r => !r.off).length;
+    md += `${clean} fight${clean > 1 ? 's' : ''} set up as asked${all.length > clean ? ` and ${all.length - clean} with one unit off` : ''}, game build ${[...new Set(all.map(r => r.game_version))].join(' and ')}, ${days[0]}${days.at(-1) !== days[0] ? ` to ${days.at(-1)}` : ''}.\n\n`;
   }
   if (duels.length) {
     const columns = [...new Set(duels.map(d => d.b))];

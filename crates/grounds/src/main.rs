@@ -154,7 +154,12 @@ enum Command {
     },
     /// Try sets of techs on the south's unit: for each [try ...] line, how many of the north's
     /// packs it clears (docs/duels.md)
-    Techs { file: PathBuf },
+    Techs {
+        file: PathBuf,
+        /// Leave out the first so many [try ...] lines, to go on with a run that stopped
+        #[arg(long, default_value_t = 0)]
+        skip: usize,
+    },
     /// Spawn a unit and drop it at each screen point (reference pixels, "x,y"), for calibration
     Drop {
         #[arg(long, default_value = "Crawler")]
@@ -547,7 +552,7 @@ fn main() -> Result<()> {
             mechabellum_grounds::flow::clear_both(&mut game)?;
         }
         #[cfg(any(windows, target_os = "macos"))]
-        Command::Techs { file } => {
+        Command::Techs { file, skip } => {
             use mechabellum_grounds::sweep;
             let text = std::fs::read_to_string(&file)
                 .with_context(|| format!("reading {}", file.display()))?;
@@ -559,7 +564,7 @@ fn main() -> Result<()> {
             println!("results go to {}", dir.display());
             sweep::run_tries(
                 &board,
-                &tries,
+                tries.get(skip..).context("--skip leaves no [try ...] lines")?,
                 &calibrations(),
                 &replay_dir(),
                 &dir.join("results.csv"),
