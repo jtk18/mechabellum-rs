@@ -13,16 +13,18 @@ next round of its session, so distance and round change together. Prices are fro
 ## Results
 
 <!-- results: summarize.mjs -->
+48 fights set up as asked, game build 2422, 2026-12-31 to 2027-01-01.
+
 ### [Mustang against Farseers](mustang-vs-farseer.md)
 
 Does Missile Interceptor pay against Farseers? 2 Mustangs in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
-| Missile Interceptor | not fought yet |  |  |
-| Range Enhancement | not fought yet |  |  |
-| Missile Interceptor, Range Enhancement | not fought yet |  |  |
+| none | 1 | 2 | 500 |
+| Missile Interceptor | 1 | 2 | 500 |
+| Range Enhancement | 1 | 2 | 500 |
+| Missile Interceptor, Range Enhancement | 2 | 3 | 750 |
 
 ### [Mustang against Overlords](mustang-vs-overlord.md)
 
@@ -30,10 +32,10 @@ Does Missile Interceptor pay against Overlords? 3 Mustangs in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
-| Missile Interceptor | not fought yet |  |  |
-| Range Enhancement | not fought yet |  |  |
-| Missile Interceptor, Range Enhancement | not fought yet |  |  |
+| none | 2 | 2 | 400 |
+| Missile Interceptor | 2 | 3 | 1200 |
+| Range Enhancement | 2 | 3 | 1200 |
+| Missile Interceptor, Range Enhancement | 2 | 3 | 1200 |
 
 ### [Mustang against Scorpions](mustang-vs-scorpion.md)
 
@@ -41,10 +43,10 @@ Does Missile Interceptor pay against Scorpions? 2 Mustangs in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
-| Missile Interceptor | not fought yet |  |  |
-| Range Enhancement | not fought yet |  |  |
-| Missile Interceptor, Range Enhancement | not fought yet |  |  |
+| none | none | 1 | 250 |
+| Missile Interceptor | 1 | 2 | 500 |
+| Range Enhancement | 1 | 2 | 500 |
+| Missile Interceptor, Range Enhancement | 1 | 2 | 500 |
 
 ### [Mustang against Stormcallers](mustang-vs-stormcaller.md)
 
@@ -52,10 +54,10 @@ Does Missile Interceptor pay against Stormcallers? 2 Mustangs in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
-| Missile Interceptor | not fought yet |  |  |
-| Range Enhancement | not fought yet |  |  |
-| Missile Interceptor, Range Enhancement | not fought yet |  |  |
+| none | 3 | 4 | 400 |
+| Missile Interceptor | 3 | 4 | 650 |
+| Range Enhancement | 2 | 3 | 400 |
+| Missile Interceptor, Range Enhancement | 3 | 4 | 400 |
 
 ### [Sledgehammer against Stormcallers](sledgehammer-device-vs-stormcaller.md)
 
@@ -63,7 +65,7 @@ With a Missile Interceptor device beside it. 1 Sledgehammer in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
+| none | 1 | 2 | 250 |
 
 ### [Sledgehammer against Stormcallers](sledgehammer-vs-stormcaller.md)
 
@@ -71,5 +73,11 @@ The control for the interceptor device: none here. 1 Sledgehammer in each fight.
 
 | Techs | Beat | Not beaten | Reactor HP lost to those |
 |---|---|---|---|
-| none | not fought yet |  |  |
+| none | 1 | 2 | 350 |
 <!-- end of results -->
+
+With Missile Interceptor, Mustangs beat up to 3 Stormcallers, 1 Farseer or 2 Overlords and kept more
+of their own; no techs won against as many, losing more. Against 2 Farseers only both techs
+together won. The Scorpion control doesn't settle whether it stops shells: Range Enhancement did as
+much. 3 Mustangs without techs against 2 Overlords went both ways in two fights. The device's gain (the Sledgehammer
+kept 60% against one Stormcaller, not 40%) is one fight each.

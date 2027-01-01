@@ -11,22 +11,28 @@ next round of its session, so distance and round change together. Prices are fro
 ## Results
 
 A cell gives who won at about 8 / 16 / 24 squares: **W** the row's unit, **l** the column's, **=** a
-draw, **?** no valid fight. In brackets, how many of each fought; an empty result
-hasn't been fought yet.
+draw, **?** no valid fight. A letter in brackets is a fight with one unit up to 2 squares off
+its spot, shown where there's no clean one; letters with a slash are repeats that differed. Last,
+how many of each fought; a cell with only that hasn't been fought yet.
 
 <!-- results: summarize.mjs -->
-2 fights set up as asked, game build 2422, 2026-12-31.
+150 fights set up as asked and 3 with one unit off, game build 2422, 2026-12-31 to 2027-01-01.
 
 | | Fire Badger | Rhino | Sabertooth | Sledgehammer | Tarantula |
 |---|---|---|---|---|---|
-| **Fortress** | (1 v 2) | (1 v 2) | (1 v 2) | (1 v 2) | (1 v 2) |
-| **Hacker** | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) |
-| **Marksman** | (2 v 1) | (2 v 1) | l l ? (2 v 1) | (2 v 1) | (2 v 1) |
-| **Melting Point** | (1 v 2) | (1 v 2) | (1 v 2) | (1 v 2) | (1 v 2) |
-| **Phantom Ray** | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) |
-| **Phoenix** | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) |
-| **Scorpion** | (2 v 3) | (2 v 3) | (2 v 3) | (2 v 3) | (2 v 3) |
-| **Steel Ball** | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) | (1 v 1) |
-| **Void Eye** | (2 v 1) | (2 v 1) | (2 v 1) | (2 v 1) | (2 v 1) |
-| **Vortex** | (2 v 1) | (2 v 1) | (2 v 1) | (2 v 1) | (2 v 1) |
+| **Fortress** | W W W (1 v 2) | W W W (1 v 2) | W W W (1 v 2) | W W W (1 v 2) | W W W (1 v 2) |
+| **Hacker** | l W W (1 v 1) | l l l (1 v 1) | l l l (1 v 1) | l l l (1 v 1) | l l l (1 v 1) |
+| **Marksman** | l W W (2 v 1) | l l l (2 v 1) | l l W (2 v 1) | l W W (2 v 1) | l W W (2 v 1) |
+| **Melting Point** | W W W (1 v 2) | W W W (1 v 2) | l W W (1 v 2) | W W W (1 v 2) | W W W (1 v 2) |
+| **Phantom Ray** | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) |
+| **Phoenix** | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) |
+| **Scorpion** | W W W (2 v 3) | W W W (2 v 3) | l l l (2 v 3) | (W) W W (2 v 3) | W W W (2 v 3) |
+| **Steel Ball** | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) | W W W (1 v 1) |
+| **Void Eye** | W W W (2 v 1) | W W W (2 v 1) | W W W (2 v 1) | W W W (2 v 1) | W W W (2 v 1) |
+| **Vortex** | W W W (2 v 1) | l l l (2 v 1) | W l l (2 v 1) | W W W (2 v 1) | W W W (2 v 1) |
 <!-- end of results -->
+
+Phantom Ray, Phoenix, Steel Ball, Void Eye and Fortress won all 15 of theirs; the first two fly, and
+none of these mechs shot them down. Melting Point lost once, to Sabertooths up close. Scorpion lost
+only to Sabertooths, Vortex to Rhinos and to Sabertooths past 8 squares. Marksmen need distance
+and never beat the Rhino. The Hacker beat only Fire Badgers.
