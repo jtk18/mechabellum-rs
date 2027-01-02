@@ -32,4 +32,5 @@ how many of each fought; a cell with only that hasn't been fought yet.
 <!-- end of results -->
 
 Fangs beat everything here but Wraiths, which Marksman, Farseer, Typhoon and Melting Point beat at
-every distance. Only Fangs beat Phantom Rays at every distance. Void Eyes lost all 18.
+every distance. Only Fangs beat Phantom Rays at every distance. Void Eyes lost all 18, which says nothing about
+them: they can't shoot air without Aerial Mode. With it, see [the anti-air techs](../anti-air/README.md).

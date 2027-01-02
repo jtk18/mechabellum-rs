@@ -457,6 +457,32 @@ mod driving {
         game.click(ui::TOOLS_CLOSE_RIGHT, 700);
     }
 
+    /// Open "Adjust Unit Tech". The first time after the game starts it takes longer to show.
+    fn open_tech_panel(game: &mut Game) -> Result<()> {
+        open_tools(game)?;
+        game.click(ui::TOOLS_ADJUST_TECH, 1200);
+        for _ in 0..20 {
+            if crate::tech_panel_open(&game.screenshot_here()?) {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        bail!("the tech panel didn't open");
+    }
+
+    /// Confirm the panel's techs, and close the tools behind it.
+    fn close_tech_panel(game: &mut Game) -> Result<()> {
+        for _ in 0..3 {
+            game.click(ui::TECH_PANEL_CONFIRM, 800);
+            if !crate::tech_panel_open(&game.screenshot_here()?) {
+                close_tools(game);
+                return Ok(());
+            }
+        }
+        bail!("the tech panel didn't close");
+    }
+
     /// Turn on exactly `wanted` for one of your unit types, in the "Adjust Unit Tech" panel.
     /// `equipped` and `on` are the session's state, which starts from the account's own loadout
     /// with nothing on; changes here last only for the session.
@@ -476,8 +502,7 @@ mod driving {
         if clicks.is_empty() {
             return Ok(());
         }
-        open_tools(game)?;
-        game.click(ui::TOOLS_ADJUST_TECH, 1200);
+        open_tech_panel(game)?;
         if panel.scroll > 0 {
             game.wheel_at(ui::TECH_PANEL_SCROLL, -panel.scroll);
         }
@@ -491,8 +516,46 @@ mod driving {
                 crate::TechClick::Equip(_) => game.right_click(at, 500),
             }
         }
-        game.click(ui::TECH_PANEL_CONFIRM, 800);
-        close_tools(game);
+        close_tech_panel(game)?;
+        Ok(())
+    }
+
+    /// Screenshots of the "Adjust Unit Tech" panel, for measuring where each unit's techs are:
+    /// `scrolls` are wheel steps down from the top; then, at the last of them, sheets of what
+    /// the mouse shows resting on each of `hovers`: that tech's name and text, 12 to a sheet.
+    pub fn panel_shots(game: &mut Game, scrolls: &[i32], hovers: &[crate::Px], dir: &Path) -> Result<()> {
+        open_tech_panel(game)?;
+        let mut at = 0;
+        for &s in scrolls {
+            game.wheel_at(ui::TECH_PANEL_SCROLL, at - s);
+            at = s;
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            game.screenshot_here()?.save(dir.join(format!("scroll-{s}.png")))?;
+        }
+        const TILE: (u32, u32) = (600, 440);
+        for (n, points) in hovers.chunks(12).enumerate() {
+            let mut sheet = image::RgbImage::new(TILE.0 * 4, TILE.1 * 3);
+            for (i, &p) in points.iter().enumerate() {
+                game.glide(p);
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                let shot = game.screenshot_here()?;
+                // The text opens above and right of the mouse, or to its left near the right edge.
+                let left = if p.0 > 2110.0 { p.0 - 540.0 } else { p.0 - 60.0 };
+                let (x, y) = (left as u32, (p.1 - 290.0) as u32);
+                let tile = image::imageops::crop_imm(
+                    &shot,
+                    x.min(shot.width() - TILE.0),
+                    y.min(shot.height() - TILE.1),
+                    TILE.0,
+                    TILE.1,
+                )
+                .to_image();
+                let i = i as u32;
+                image::imageops::replace(&mut sheet, &tile, i64::from(i % 4 * TILE.0), i64::from(i / 4 * TILE.1));
+            }
+            sheet.save(dir.join(format!("techs-{at}-{n:02}.png")))?;
+        }
+        close_tech_panel(game)?;
         Ok(())
     }
 
@@ -958,8 +1021,9 @@ mod driving {
         let near = |a: Px, b: Px, d: f64| (a.0 - b.0).hypot(a.1 - b.1) < d;
         let cell = ui::palette(name).with_context(|| format!("{name} isn't in the Squad list"))?;
 
-        // Keep the known camera view: zooming all the way out is harmless if it already is.
-        game.wheel(-60);
+        // Keep the known camera view: placing starts zoomed all the way out, so this only undoes a
+        // slip of a few steps.
+        game.wheel(-10);
         // Spawn it, and find it: the only new green blob.
         let before = green_blobs(&game.screenshot()?);
         // Open the tools (the button toggles), and never scroll unless the list is under the

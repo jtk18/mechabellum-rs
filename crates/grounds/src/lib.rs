@@ -635,19 +635,41 @@ pub fn same_name(a: &str, b: &str) -> bool {
 pub fn tech_panel(unit: &str) -> Option<TechPanel> {
     const X: [f64; 3] = [538.0, 1184.0, 1830.0];
     let top = |column: usize, row: i32| (0, (X[column], 298.0 + 187.2 * f64::from(row)));
+    let end = |column: usize, row: i32| (60, (X[column], 298.0 + 187.2 * f64::from(row)));
     let ((scroll, first), techs): (_, &'static [&'static str]) = match unit {
         "Crawler" => (top(0, 0), &["Mechanical Rage", "Replicate", "Subterranean Blitz", "Acidic Explosion", "Impact Drill", "Loose Formation"]),
         "Fang" => (top(1, 0), &["Ignite", "Range Enhancement", "Mechanical Rage", "Portable Shield", "Armor-Piercing Bullets", "Grenade Launcher"]),
         "Hound" => (top(2, 0), &["Mechanical Rage", "Range Enhancement", "Fire Extinguisher", "Incendiary Bomb", "Armor Enhancement", "Chamber Compression"]),
+        "Void Eye" => (top(0, 1), &["Range Enhancement", "Energy Shield", "Charged Shot", "Aerial Mode", "Energy Absorption", "Suppression Shots", "Electromagnetic Armor"]),
         "Arclight" => (top(1, 1), &["Range Enhancement", "Electromagnetic Shot", "Charged Shot", "Armor Enhancement", "Anti-Aircraft Ammunition", "Elite Marksman", "Shockwave"]),
+        "Marksman" => (top(2, 1), &["Doubleshot", "Range Enhancement", "Quick Reload", "Electromagnetic Shot", "Elite Marksman", "Shooting Squad", "Assault Mode", "Aerial Specialization"]),
+        "Vortex" => (top(0, 2), &["Range Enhancement", "Mobile Power Station", "Electromagnetic Cloud", "Electromagnetic Twin", "Accumulator Shield", "Grid Integration", "Emergency Armor", "Field Maintenance", "Machine Learning"]),
         "Mustang" => (top(1, 2), &["Missile Interceptor", "Range Enhancement", "High-Explosive Ammo", "Aerial Specialization", "Armor-Piercing Bullets", "Culling Rounds"]),
         "Sledgehammer" => (top(2, 2), &["Field Maintenance", "Damage Sharing", "Mechanical Rage", "Range Enhancement", "Electromagnetic Shot", "Armor-Piercing Bullets", "Armor Enhancement"]),
         "Stormcaller" => (top(0, 3), &["Incendiary Bomb", "Range Enhancement", "Launcher Overload", "High-Explosive Ammo", "Electromagnetic Explosion", "Heavy Missile"]),
+        "Steel Ball" => (top(1, 3), &["Energy Absorption", "Damage Sharing", "Range Enhancement", "Mechanical Division", "Armor Enhancement", "Fortified Target Lock", "Kinetic Charge"]),
         "Fire Badger" => (top(2, 3), &["Range Enhancement", "Napalm", "Ignite", "Field Maintenance", "Scorching Fire", "Scorching Charge", "Counter-Fire"]),
+        "Sabertooth" => (top(0, 4), &["Range Enhancement", "Field Maintenance", "Missile Interceptor", "Doubleshot", "Secondary Armament", "Field Entrenchment", "Anti-Air Missile"]),
         "Tarantula" => (top(1, 4), &["Spider Mine", "Range Enhancement", "Mechanical Rage", "Armor-Piercing Bullets", "Field Maintenance", "Armor Enhancement", "Anti-Aircraft Ammunition", "High-Explosive Ammo"]),
+        "Rhino" => (top(2, 4), &["Whirlwind", "Photon Coating", "Field Maintenance", "Final Blitz", "Mechanical Rage", "Wreckage Recycling", "Power Armor", "Armor Enhancement", "Combat Evolvement"]),
+        "Hacker" => ((15, (X[0], 610.0)), &["Multi Control", "Barrier", "Range Enhancement", "Enhanced Control", "Electromagnetic Interference"]),
+        "Wasp" => ((15, (X[1], 610.0)), &["Energy Shield", "Range Enhancement", "Jump Drive", "Ground Specialization", "Elite Marksman", "Ignite", "Electromagnetic Shot", "High-Explosive Ammo", "Armor-Piercing Bullets", "Aerial Specialization"]),
+        "Phoenix" => ((15, (X[2], 610.0)), &["Quantum Reassembly", "Range Enhancement", "Launcher Overload", "Energy Shield", "Jump Drive", "Electromagnetic Shot", "Elite Marksman", "Charged Shot"]),
+        "Phantom Ray" => ((15, (X[0], 797.0)), &["Burst Mode", "Range Enhancement", "Armor Enhancement", "Sticky Oil Bomb", "Stealth Cloak", "High-Explosive Ammo", "Energy Shield", "Ground Targeting"]),
+        "Centurion" => ((15, (X[1], 797.0)), &["Range Enhancement", "Melee Mode", "Dual Wield", "Summon Hounds", "Homing Missile", "Reactive Armor"]),
         "Wraith" => ((15, (X[2], 797.0)), &["Floating Artillery Array", "Range Enhancement", "Armor Enhancement", "Degeneration Beam", "Field Maintenance", "High-Explosive Ammo", "Land Cruiser"]),
+        "Scorpion" => ((15, (X[0], 984.0)), &["Acid Attack", "Siege Mode", "Range Enhancement", "Doubleshot", "Field Maintenance", "Armor Enhancement", "Convergent Fire"]),
+        "Farseer" => ((15, (X[1], 984.0)), &["Photon Emission", "Scanning Radar", "Missile Interceptor", "Electromagnetic Explosion", "Range Enhancement", "Burst Mode", "Aerial Specialization"]),
         "Typhoon" => ((15, (X[2], 984.0)), &["Range Enhancement", "Air Defense Mark", "Reactive Armor", "Maintenance Array", "Field Entrenchment", "Field Reassembly", "Wreckage Detonation"]),
-        "Vulcan" => ((35, (X[0], 338.0)), &["Ignite", "Range Enhancement", "Incendiary Bomb", "Scorching Fire", "Best Partner", "Sticky Oil Bomb", "Armor Enhancement"]),
+        "Vulcan" => (end(0, 0), &["Ignite", "Range Enhancement", "Incendiary Bomb", "Scorching Fire", "Best Partner", "Sticky Oil Bomb", "Armor Enhancement"]),
+        "Melting Point" => (end(1, 0), &["Energy Absorption", "Range Enhancement", "Energy Diffraction", "Electromagnetic Barrage", "Crawler Production", "Armor Enhancement"]),
+        "Fortress" => (end(2, 0), &["Barrier", "Range Enhancement", "Anti-Air Barrage", "Fang Production", "Launcher Overload", "Elite Marksman", "Doubleshot", "Armor Enhancement", "Rocket Punch", "Solid Shot"]),
+        "Sandworm" => (end(0, 1), &["Mechanical Rage", "Armor Enhancement", "Mechanical Division", "Anti-Aerial", "Burrow Maintenance", "Replicate", "Sandstorm", "Strike"]),
+        "Raiden" => (end(1, 1), &["Fork", "Chain", "Ionization", "Range Enhancement", "Electromagnetic Shot", "Energy Shield"]),
+        "Overlord" => (end(2, 1), &["Overlord Artillery", "Launcher Overload", "Mothership", "Jump Drive", "Photon Emission", "Range Enhancement", "Armor Enhancement", "Field Maintenance", "High-Explosive Ammo"]),
+        "War Factory" => (end(0, 2), &["Range Enhancement", "Phoenix Production", "Steel Ball Production", "Sledgehammer Production", "Missile Interceptor", "Launcher Overload", "Photon Coating", "Armor Enhancement", "High-Explosive Ammo"]),
+        "Abyss" => (end(1, 2), &["Range Enhancement", "Dark Companion", "Photon Coating", "Disintegration", "Swarm Missiles", "Wreckage Recycling", "Vertical Sweep"]),
+        "Mountain" => (end(2, 2), &["Gun-launched Missile", "Mountain Plating", "Saturation Bombardment", "Extended Range Ammo", "Smoke Bomb", "Photon Loop", "Anti-Aircraft Ammunition", "Range Enhancement"]),
         _ => return None,
     };
     Some(TechPanel { scroll, first, techs })
@@ -962,6 +984,13 @@ pub fn left_tools_open(img: &image::RgbImage) -> bool {
 pub fn tools_open(img: &image::RgbImage) -> bool {
     let [r, g, b] = mean_color(img, (2200, 318, 2480, 345));
     b > r + 8.0 && r < 90.0 && g < 90.0
+}
+
+/// Whether the "Adjust Unit Tech" panel is open: its Confirm button is dark blue where the board is
+/// otherwise. Measured left of the button's text.
+pub fn tech_panel_open(img: &image::RgbImage) -> bool {
+    let [r, g, b] = mean_color(img, (1095, 1285, 1190, 1340));
+    b > r + 20.0 && r < 70.0 && g < 80.0
 }
 
 /// Centers of bright green blobs (the game tints units bought this round green) in an RGB

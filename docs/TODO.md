@@ -276,7 +276,9 @@ Commit each step once it's verified.
     misleading but not wrong for the sweep.)
 33. **Re-measure what the sweep's controls assume:** that the south and north halves fight
     alike (the swapped control), and whether the same board in the same round always fights the
-    same way (repeats, by the `round` column).
+    same way (repeats, by the `round` column). On 2.2.2 (2027-01-01) three boards fought again in
+    the same rounds of a new session had the same winner, but 0 to 40 more or less HP lost of
+    about 500: not exactly the same way.
 34. **One sweep stalled once** (2026-12-22, macOS): fight 2 of a session placed the Sabertooth,
     then nothing happened in the game for 6 minutes (no match action in the log) until the run
     was stopped. It hasn't recurred in the sessions since. If it does, sample the `grounds`

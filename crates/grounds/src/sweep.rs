@@ -665,12 +665,18 @@ pub fn summary(board: &Board, rows: &[Row]) -> String {
 }
 
 /// One set of techs to try on the south's unit, against how many of the north's units first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Try {
+    /// For every south unit of the same type as the first one listed.
     pub techs: Vec<String>,
     pub packs: usize,
-    /// How many more to send after a win; half as many again, at least 2, when not given.
+    /// How many more to send after a win; half as many again, at least 2, when not given. When
+    /// given, a try that loses its first fight is sent that many fewer until it wins.
     pub step: Option<usize>,
+    /// Techs for the north's packs: every north unit of the same type as the first pack.
+    pub enemy: Vec<String>,
+    /// How many of the north's first units stand in every fight and aren't counted as packs.
+    pub keep: usize,
 }
 
 impl Try {
@@ -678,30 +684,68 @@ impl Try {
     pub fn next(&self, packs: usize, most: usize) -> usize {
         (packs + self.step.unwrap_or((packs / 2).max(2))).min(most)
     }
+
+    /// How many to send after losing to `lost` with `beaten` the most beaten so far; None when
+    /// the answer is known.
+    pub fn fewer(&self, lost: usize, beaten: usize) -> Option<usize> {
+        let step = self.step?;
+        (beaten == 0 && lost > 1).then(|| lost.saturating_sub(step).max(1))
+    }
 }
 
-/// The `[try techs="A, B" packs=4 step=1]` lines of a file for `grounds techs`, in order; `step`
-/// may be left out.
+/// The tries `picks` names, as "0" or "2:5" (the third, starting from 5 packs); all when empty.
+pub fn only(tries: Vec<Try>, picks: &[String]) -> Result<Vec<Try>, String> {
+    if picks.is_empty() {
+        return Ok(tries);
+    }
+    picks
+        .iter()
+        .map(|p| {
+            let (i, packs) = p.split_once(':').map_or((p.as_str(), None), |(i, n)| (i, Some(n)));
+            let mut t = i
+                .parse()
+                .ok()
+                .and_then(|i: usize| tries.get(i).cloned())
+                .ok_or_else(|| format!("no [try ...] line {i}"))?;
+            if let Some(n) = packs {
+                t.packs = n.parse().ok().filter(|&n| n > 0).ok_or_else(|| format!("{p}: packs is a number"))?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Which try to fight next, given how many packs each wants (None: it's answered) and how many
+/// stand. Placing packs takes longest, so every try that wants the ones standing goes first, then
+/// the fewest more, and only then fewer, for which the board is cleared.
+pub fn pick(wanted: &[Option<usize>], standing: usize) -> Option<usize> {
+    let open = || wanted.iter().enumerate().filter_map(|(i, w)| w.map(|w| (i, w)));
+    open()
+        .filter(|&(_, w)| w >= standing)
+        .min_by_key(|&(i, w)| (w, i))
+        .or_else(|| open().max_by_key(|&(i, w)| (w, std::cmp::Reverse(i))))
+        .map(|(i, _)| i)
+}
+
+/// The `[try techs="A, B" packs=4 step=1 enemy="C" keep=2]` lines of a file for `grounds techs`,
+/// in order; `step`, `enemy` and `keep` may be left out.
 pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
     let mut out = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| l.starts_with("[try ")) {
-        let quoted = line
-            .split_once("techs=\"")
-            .and_then(|(_, rest)| rest.split_once('"'))
-            .ok_or_else(|| format!("{line}: needs techs=\"...\""))?;
-        let techs: Vec<String> = quoted
-            .0
-            .split(',')
-            .map(|t| t.trim().to_owned())
-            .filter(|t| !t.is_empty())
-            .collect();
-        if techs.len() > 4 {
+        let list = |key: &str| -> Option<Vec<String>> {
+            let (_, rest) = line.split_once(&format!(" {key}=\""))?;
+            let names = rest.split_once('"')?.0.split(',').map(|t| t.trim().to_owned());
+            Some(names.filter(|t| !t.is_empty()).collect())
+        };
+        let techs = list("techs").ok_or_else(|| format!("{line}: needs techs=\"...\""))?;
+        let enemy = list("enemy").unwrap_or_default();
+        if techs.len() > 4 || enemy.len() > 4 {
             return Err(format!("{line}: a unit equips at most 4 techs"));
         }
+        // What's outside the quotes.
+        let bare: String = line.trim_end_matches(']').split('"').step_by(2).collect::<Vec<_>>().join(" ");
         let number = |key: &str| {
-            quoted
-                .1
-                .trim_end_matches(']')
+            bare
                 .split_whitespace()
                 .find_map(|w| w.strip_prefix(key))
                 .map(|n| n.parse().ok().filter(|n| *n > 0))
@@ -711,7 +755,11 @@ pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
             Some(None) => return Err(format!("{line}: step= takes a whole number from 1")),
             step => step.flatten(),
         };
-        out.push(Try { techs, packs, step });
+        let keep = match number("keep=") {
+            Some(None) => return Err(format!("{line}: keep= takes a whole number from 1")),
+            keep => keep.flatten().unwrap_or(0),
+        };
+        out.push(Try { techs, packs, step, enemy, keep });
     }
     if out.is_empty() {
         return Err("no [try ...] lines found".into());
@@ -719,20 +767,51 @@ pub fn parse_tries(text: &str) -> Result<Vec<Try>, String> {
     Ok(out)
 }
 
-/// The board with `techs` on the south's units and only the first `packs` of the north's.
-pub fn try_board(board: &Board, techs: &[String], packs: usize) -> Result<Board, String> {
+/// The board with the try's techs on each side's units and only `packs` of the north's, after the
+/// ones that always stand.
+pub fn try_board(board: &Board, t: &Try, packs: usize) -> Result<Board, String> {
     let mut b = board.clone();
     for side in &mut b.sides {
-        match side.half {
-            Some(Half::South) => side.units.iter_mut().for_each(|u| u.techs = techs.to_vec()),
-            Some(Half::North) if packs <= side.units.len() => side.units.truncate(packs),
+        let (techs, first) = match side.half {
+            Some(Half::South) => (&t.techs, 0),
             Some(Half::North) => {
-                return Err(format!("{packs} packs but the north lists {}", side.units.len()))
+                if t.keep + packs > side.units.len() {
+                    return Err(format!(
+                        "{packs} packs and {} that always stand, but the north lists {}",
+                        t.keep,
+                        side.units.len()
+                    ));
+                }
+                side.units.truncate(t.keep + packs);
+                (&t.enemy, t.keep)
             }
             None => return Err("give each side half=south or north".into()),
+        };
+        let Some(unit) = side.units.get(first).map(|u| u.unit_id) else { continue };
+        for u in side.units.iter_mut().filter(|u| u.unit_id == unit) {
+            u.techs = techs.clone();
         }
     }
     Ok(b)
+}
+
+/// The units to add to `standing` to make `wanted`, when it only needs more: a side's units
+/// already there must be the first ones wanted. None when the board must be cleared instead.
+pub fn additions(standing: &Board, wanted: &Board) -> Option<Board> {
+    if standing.sides.len() != wanted.sides.len() {
+        return None;
+    }
+    let mut more = wanted.clone();
+    for (old, new) in standing.sides.iter().zip(&mut more.sides) {
+        // Devices can be used up in a fight.
+        if old.half != new.half || !new.devices.is_empty() || !new.units.starts_with(&old.units) {
+            return None;
+        }
+        new.units.drain(..old.units.len());
+        new.buildings.clear();
+    }
+    more.sides.retain(|s| !s.units.is_empty());
+    Some(more)
 }
 
 /// How many of `count` packs' worth a lost fight cleared: each unit still standing costs its
@@ -960,8 +1039,8 @@ mod driving {
     }
 
     /// For each try, turn on its techs and fight its number of packs, then more after each win,
-    /// until a fight is lost or every pack the board lists is beaten. All in as few sessions as
-    /// they fit, since techs can be turned on and off between fights.
+    /// until a fight is lost or every pack the board lists is beaten. The tries take turns (see
+    /// `pick`), in as few sessions as they fit, since techs can be turned on and off between fights.
     pub fn run_tries(
         board: &Board,
         tries: &[Try],
@@ -976,48 +1055,114 @@ mod driving {
             .iter()
             .find(|s| s.half == Some(Half::North))
             .map_or(0, |s| s.units.len());
-        let unit = board
-            .sides
-            .iter()
-            .find(|s| s.half == Some(Half::South))
-            .and_then(|s| s.units.first())
-            .context("the south needs a unit")?;
+        let unit = |half: Half, i: usize| {
+            board
+                .sides
+                .iter()
+                .find(|s| s.half == Some(half))
+                .and_then(|s| s.units.get(i))
+                .with_context(|| format!("the {} needs more units", setup::half_name(half)))
+        };
+        let mine = unit(Half::South, 0)?;
         std::fs::create_dir_all(keep)?;
         let mut csv = std::fs::File::create(results)?;
-        writeln!(csv, "techs,packs,round,game_version,winner,south_hp_lost,north_hp_lost,set_up_as_asked,differences,replay")?;
+        writeln!(csv, "techs,enemy_techs,packs,round,game_version,winner,south_hp_lost,north_hp_lost,set_up_as_asked,differences,replay")?;
         let (south, north) = setup::projections(calibrations, setup::board_map(board))?;
-        // The session: the game, each half's empty view, and the unit's techs equipped and on.
-        type View = (image::RgbImage, image::RgbImage);
-        let mut session: Option<(crate::driver::Game, View, Vec<String>, Vec<String>)> = None;
+        // The session: the game, each half's empty view, each side's loadout with the techs turned
+        // on for each unit, and the board standing there.
+        struct Session {
+            game: crate::driver::Game,
+            reference: (image::RgbImage, image::RgbImage),
+            techs: std::collections::HashMap<(bool, u32), (Vec<String>, Vec<String>)>,
+            standing: Board,
+        }
+        let mut session: Option<Session> = None;
         let mut fights = 0;
-        for t in tries {
-            let name = if t.techs.is_empty() { "no techs".to_owned() } else { t.techs.join(" + ") };
-            let (mut packs, mut wrong) = (t.packs.min(north_units), 0);
-            loop {
+        // For each try: the packs it faces next, the most beaten, the fewest not, set-ups gone wrong.
+        struct Ladder {
+            packs: Option<usize>,
+            beaten: usize,
+            lost_to: usize,
+            wrong: u32,
+        }
+        let most = |t: &Try| north_units.saturating_sub(t.keep);
+        let mut ladders: Vec<Ladder> = tries
+            .iter()
+            .map(|t| Ladder { packs: Some(t.packs.min(most(t))), beaten: 0, lost_to: usize::MAX, wrong: 0 })
+            .collect();
+        let mut standing_packs = 0;
+        loop {
+            if fights >= FIGHTS_PER_SESSION {
+                session = None;
+            }
+            if session.is_none() {
+                standing_packs = 0;
+            }
+            let wanted: Vec<_> = ladders.iter().map(|l| l.packs).collect();
+            let Some(i) = pick(&wanted, standing_packs) else { break };
+            let (t, ladder) = (&tries[i], &mut ladders[i]);
+            let label = |l: &[String]| if l.is_empty() { "no techs".to_owned() } else { l.join(" + ") };
+            let mut name = label(&t.techs);
+            if !t.enemy.is_empty() {
+                name += &format!(" vs {}", label(&t.enemy));
+            }
+            let north_units = most(t);
+            let theirs = unit(Half::North, t.keep)?;
+            let packs = ladder.packs.take().context("no packs to face")?;
+            {
                 report.line(&format!("[{name}] against {packs}"));
-                let asked = try_board(board, &t.techs, packs).map_err(anyhow::Error::msg)?;
+                let asked = try_board(board, t, packs).map_err(anyhow::Error::msg)?;
                 // Techs are turned on in the panel, not on the unit's card.
-                let bare = try_board(board, &[], packs).map_err(anyhow::Error::msg)?;
-                if fights >= FIGHTS_PER_SESSION {
-                    session = None;
-                }
-                if let Some((game, reference, _, _)) = session.as_mut() {
-                    flow::clear_both(game)?;
-                    setup::place(game, &bare, &south, &north, None, Some(reference), replays, report)?;
+                let mut bare = asked.clone();
+                bare.sides.iter_mut().flat_map(|s| &mut s.units).for_each(|u| u.techs.clear());
+                if let Some(s) = session.as_mut() {
+                    // Units come back after a fight, so most boards only need more of them.
+                    let more = additions(&s.standing, &bare);
+                    if more.is_none() {
+                        flow::clear_both(&mut s.game)?;
+                    }
+                    let more = more.as_ref().unwrap_or(&bare);
+                    if !more.sides.is_empty() {
+                        setup::place(&mut s.game, more, &south, &north, None, Some(&s.reference), replays, report)?;
+                    }
+                    s.standing = bare;
                 } else {
-                    let equipped = crate::loadouts(replays)?
-                        .0
-                        .get(&unit.unit_id)
-                        .map(|l| l.iter().map(|(_, n)| n.clone()).collect())
-                        .unwrap_or_default();
                     let options = Options { fresh: true, leave_out: false };
                     let (game, set_up) =
                         setup::set_up(&bare, calibrations, replays, options, report)?;
-                    session = Some((game, set_up.reference, equipped, Vec::new()));
+                    session = Some(Session {
+                        game,
+                        reference: set_up.reference,
+                        techs: Default::default(),
+                        standing: bare,
+                    });
                     fights = 0;
                 }
-                let (game, _, equipped, on) = session.as_mut().context("no session")?;
-                setup::adjust_techs(game, &unit.name, &t.techs, equipped, on)?;
+                standing_packs = packs;
+                let s = session.as_mut().context("no session")?;
+                let loadouts = crate::loadouts(replays)?;
+                let mut side = Half::South;
+                for (half, unit, wanted) in [(Half::South, mine, &t.techs), (Half::North, theirs, &t.enemy)] {
+                    let north = half == Half::North;
+                    let key = (north, unit.unit_id);
+                    if wanted.is_empty() && !s.techs.contains_key(&key) {
+                        continue;
+                    }
+                    let (equipped, on) = s.techs.entry(key).or_insert_with(|| {
+                        let equipped = if north { &loadouts.1 } else { &loadouts.0 }
+                            .get(&unit.unit_id)
+                            .map(|l| l.iter().map(|(_, n)| n.clone()).collect())
+                            .unwrap_or_default();
+                        (equipped, Vec::new())
+                    });
+                    if crate::tech_clicks(wanted, &mut equipped.clone(), &mut on.clone()).is_empty() {
+                        continue;
+                    }
+                    setup::switch_to(&mut s.game, half, &mut side);
+                    setup::adjust_techs(&mut s.game, &unit.name, wanted, equipped, on)?;
+                }
+                setup::switch_to(&mut s.game, Half::South, &mut side);
+                let game = &mut s.game;
                 let file = flow::run_round_and_save(game, replays)?;
                 fights += 1;
                 let trial = Trial { distance: packs as i32 * 10, gap: 0, board: asked };
@@ -1026,8 +1171,9 @@ mod driving {
                 let ok = row.differences.iter().all(|d| slightly_off(d));
                 writeln!(
                     csv,
-                    "{},{packs},{},{},{},{},{},{ok},{},{}",
+                    "{},{},{packs},{},{},{},{},{},{ok},{},{}",
                     csv_field(&t.techs.join(" + ")),
+                    csv_field(&t.enemy.join(" + ")),
                     row.round,
                     row.version,
                     row.winner,
@@ -1039,25 +1185,31 @@ mod driving {
                 csv.flush()?;
                 if !ok || row.winner == "unknown" {
                     report.line(&format!("  set up off: {}", row.differences.join("; ")));
-                    wrong += 1;
-                    if wrong >= SET_UP_TRIES {
+                    ladder.wrong += 1;
+                    if ladder.wrong >= SET_UP_TRIES {
                         report.line(&format!("gave up on [{name}]"));
-                        break;
+                    } else {
+                        ladder.packs = Some(packs);
                     }
                     // The panel's state may not be what's kept here; start over from a known one.
                     session = None;
                     continue;
                 }
-                if row.winner == "south" {
-                    if packs == north_units {
-                        report.line(&format!("result [{name}]: beats {packs}, the most tried"));
-                        break;
-                    }
-                    packs = t.next(packs, north_units);
+                let left = if row.winner == "south" { row.north_hp_lost } else { row.south_hp_lost };
+                report.line(&format!("  {} won, {} left", row.winner, left.unwrap_or(0)));
+                ladder.wrong = 0;
+                ladder.packs = if row.winner == "south" {
+                    ladder.beaten = packs;
+                    Some(t.next(packs, north_units)).filter(|&n| n > packs && n < ladder.lost_to)
                 } else {
-                    let score = cleared(packs, row.south_hp_lost.unwrap_or(0));
-                    report.line(&format!("result [{name}]: clears {score:.2} of {packs}"));
-                    break;
+                    ladder.lost_to = packs;
+                    t.fewer(packs, ladder.beaten)
+                };
+                if ladder.packs.is_none() {
+                    report.line(&match ladder.lost_to {
+                        usize::MAX => format!("result [{name}]: beats {}, the most tried", ladder.beaten),
+                        lost => format!("result [{name}]: beats {}, not {lost}", ladder.beaten),
+                    });
                 }
             }
         }
@@ -1339,10 +1491,28 @@ mod tests {
         assert_eq!((one.packs, one.next(1, 4)), (1, 2));
         assert!(parse_tries("[try techs=\"a\" packs=1 step=0]").is_err());
         let board = Board::parse(DUEL).unwrap();
-        let b = try_board(&board, &tries[1].techs, 1).unwrap();
+        let b = try_board(&board, &tries[1], 1).unwrap();
         assert_eq!(b.sides[0].units[0].techs, tries[1].techs);
         assert!(b.sides[1].units[0].techs.is_empty());
-        assert!(try_board(&board, &[], 2).is_err());
+        assert!(try_board(&board, &tries[0], 2).is_err());
+        assert_eq!((one.fewer(3, 0), one.fewer(1, 0), one.fewer(3, 2)), (Some(2), None, None));
+        assert_eq!(tries[1].fewer(3, 0), None);
+
+        // Techs on both sides, and a unit that always stands.
+        let t = &parse_tries("[try techs=\"\" packs=2 step=1 enemy=\"Jump Drive, Energy Shield\" keep=1]").unwrap()[0];
+        assert_eq!((t.packs, t.keep, t.enemy.len()), (2, 1, 2));
+        let mut crowd = board.clone();
+        let wasp = BoardUnit { unit_id: 6, name: "Wasp".into(), ..crowd.sides[1].units[0].clone() };
+        crowd.sides[1].units.extend([wasp.clone(), wasp]);
+        let (one, two) = (try_board(&crowd, t, 1).unwrap(), try_board(&crowd, t, 2).unwrap());
+        assert_eq!((one.sides[1].units.len(), two.sides[1].units.len()), (2, 3));
+        assert!(two.sides[1].units[0].techs.is_empty());
+        assert_eq!(two.sides[1].units[2].techs, t.enemy);
+        // One more only needs adding; one fewer needs a clear board.
+        let more = additions(&one, &two).unwrap();
+        assert_eq!((more.sides.len(), more.sides[0].units.len()), (1, 1));
+        assert!(additions(&two, &two).unwrap().sides.is_empty());
+        assert!(additions(&two, &one).is_none());
         assert!(slightly_off("North: Fang at 4.5,11.0 landed at Fang at 4.5,10.0"));
         assert!(!slightly_off("North: Fang at 4.5,14.0 landed at Fang at 0.5,18.0"));
         assert!(!slightly_off("South: Arclight at -8.0,-2.0 landed at Arclight at -8.0,-3.0"));
@@ -1457,5 +1627,25 @@ mod tests {
             text.contains("Sabertooth at every distance with a fight set up as asked (1 of 2)"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn test_pick() {
+        // Those wanting what stands go first, in order; then the fewest more; then the most fewer.
+        assert_eq!(pick(&[Some(5), Some(4), Some(4)], 4), Some(1));
+        assert_eq!(pick(&[Some(7), Some(3), Some(5)], 4), Some(2));
+        assert_eq!(pick(&[Some(1), Some(3), Some(3), None], 4), Some(1));
+        assert_eq!(pick(&[Some(4), Some(3)], 0), Some(1));
+        assert_eq!(pick(&[None, None], 4), None);
+    }
+
+    #[test]
+    fn test_only() {
+        let tries = parse_tries("[try techs=\"A\" packs=4]\n[try techs=\"B\" packs=4]").unwrap();
+        let picked = only(tries.clone(), &["1:6".to_owned()]).unwrap();
+        assert_eq!((picked.len(), picked[0].techs[0].as_str(), picked[0].packs), (1, "B", 6));
+        assert_eq!(only(tries.clone(), &[]).unwrap().len(), 2);
+        assert!(only(tries.clone(), &["2".to_owned()]).is_err());
+        assert!(only(tries, &["0:0".to_owned()]).is_err());
     }
 }

@@ -156,9 +156,10 @@ enum Command {
     /// packs it clears (docs/duels.md)
     Techs {
         file: PathBuf,
-        /// Leave out the first so many [try ...] lines, to go on with a run that stopped
-        #[arg(long, default_value_t = 0)]
-        skip: usize,
+        /// Only these [try ...] lines, counted from 0, each with the packs to start from if not
+        /// the line's own ("0,2:5"), to go on with a run that stopped
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
     },
     /// Spawn a unit and drop it at each screen point (reference pixels, "x,y"), for calibration
     Drop {
@@ -180,6 +181,15 @@ enum Command {
         pngs: Vec<PathBuf>,
         #[arg(long, value_delimiter = ';')]
         rect: Vec<String>,
+    },
+    /// Save screenshots of the "Adjust Unit Tech" panel in a folder: at each scroll (wheel steps
+    /// down), and with the mouse on each point (reference pixels, "x,y") at the last of them
+    PanelShots {
+        out: PathBuf,
+        #[arg(long, value_delimiter = ',', required = true)]
+        scroll: Vec<i32>,
+        #[arg(value_parser = parse_point)]
+        points: Vec<(u32, u32)>,
     },
     /// Save a screenshot of the game window
     Shot { out: PathBuf },
@@ -552,19 +562,20 @@ fn main() -> Result<()> {
             mechabellum_grounds::flow::clear_both(&mut game)?;
         }
         #[cfg(any(windows, target_os = "macos"))]
-        Command::Techs { file, skip } => {
+        Command::Techs { file, only } => {
             use mechabellum_grounds::sweep;
             let text = std::fs::read_to_string(&file)
                 .with_context(|| format!("reading {}", file.display()))?;
             let board = Board::parse(&text)?;
-            let tries = sweep::parse_tries(&text).map_err(anyhow::Error::msg)?;
+            let tries = sweep::only(sweep::parse_tries(&text).map_err(anyhow::Error::msg)?, &only)
+                .map_err(anyhow::Error::msg)?;
             let dir = default_sweep_dir(&file);
             std::fs::create_dir_all(&dir)?;
             std::fs::copy(&file, dir.join("experiment.txt"))?;
             println!("results go to {}", dir.display());
             sweep::run_tries(
                 &board,
-                tries.get(skip..).context("--skip leaves no [try ...] lines")?,
+                &tries,
                 &calibrations(),
                 &replay_dir(),
                 &dir.join("results.csv"),
@@ -636,6 +647,13 @@ fn main() -> Result<()> {
             game.right_drag(px(from), px(to), 1500);
         }
         #[cfg(any(windows, target_os = "macos"))]
+        Command::PanelShots { out, scroll, points } => {
+            std::fs::create_dir_all(&out)?;
+            let mut game = mechabellum_grounds::driver::Game::find()?;
+            let points: Vec<_> = points.iter().map(|&(x, y)| (f64::from(x), f64::from(y))).collect();
+            setup::panel_shots(&mut game, &scroll, &points, &out)?;
+        }
+        #[cfg(any(windows, target_os = "macos"))]
         Command::Shot { out } => {
             let mut game = mechabellum_grounds::driver::Game::find()?;
             game.screenshot()?.save(&out)?;
@@ -664,6 +682,7 @@ fn main() -> Result<()> {
         }
         #[cfg(not(any(windows, target_os = "macos")))]
         Command::Shot { .. }
+        | Command::PanelShots { .. }
         | Command::Zoom { .. }
         | Command::Pan { .. }
         | Command::Turn { .. }

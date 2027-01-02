@@ -114,6 +114,8 @@ Rotation and techs (verified 2026-09-27, same replay check):
   free, and the replay lists it in `activeTechnologies`; right-click equips or removes it, at most
   4 per unit. Both last only for that Testing Grounds session (checked 2026-12-30 on 2.2.2: a fresh
   session had the account's own loadout again). `grounds techs` uses this panel.
+- A fight offers Speed Up at the top from about 12 s in. Clicking it kept the winner in the 3 fights
+  compared (2027-01-01, 2.2.2) but didn't end them sooner, so `grounds` doesn't.
 - Hovering a unit in the Squad list shows its equipped techs and stats.
 
 Tools tabs (right panel, top to bottom at screen x 2099): Squad (448), Specialists (560),

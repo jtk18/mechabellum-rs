@@ -1,0 +1,40 @@
+# Centurion against Crawlers
+
+Which of its techs help against chaff? All level 1. Each [try] line starts at about equal supply and
+faces more or fewer of the Crawlers until it's known how many it beats. See [README.md](README.md).
+
+```text
+[try techs="" packs=6 step=1]
+[try techs="Range Enhancement" packs=6 step=1]
+[try techs="Melee Mode" packs=6 step=1]
+[try techs="Dual Wield" packs=6 step=1]
+[try techs="Summon Hounds" packs=6 step=1]
+[try techs="Homing Missile" packs=6 step=1]
+[try techs="Reactive Armor" packs=6 step=1]
+[board map="Railway Town" round=2]
+[side name="Centurion" half=south]
+[unit="Centurion" at=-9.5,-2.5 level=1]
+[unit="Centurion" at=-5.5,-2.5 level=1]
+[/side]
+[side name="Crawler" half=north]
+[unit="Crawler" at=-7.5,8 level=1]
+[unit="Crawler" at=-13.5,8 level=1]
+[unit="Crawler" at=-1.5,8 level=1]
+[unit="Crawler" at=-19.5,8 level=1]
+[unit="Crawler" at=4.5,8 level=1]
+[unit="Crawler" at=-7.5,11 level=1]
+[unit="Crawler" at=-13.5,11 level=1]
+[unit="Crawler" at=-1.5,11 level=1]
+[unit="Crawler" at=-19.5,11 level=1]
+[unit="Crawler" at=4.5,11 level=1]
+[unit="Crawler" at=-25.5,8 level=1]
+[unit="Crawler" at=10.5,8 level=1]
+[unit="Crawler" at=-25.5,11 level=1]
+[unit="Crawler" at=10.5,11 level=1]
+[unit="Crawler" at=-7.5,14 level=1]
+[unit="Crawler" at=-13.5,14 level=1]
+[unit="Crawler" at=-19.5,14 level=1]
+[unit="Crawler" at=-25.5,14 level=1]
+[/side]
+[/board]
+```

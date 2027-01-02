@@ -1,7 +1,7 @@
 // Puts the results so far into each set's README, between its results markers.
 //   node experiments/duels/tools/summarize.mjs [folder...]     (default: the sets gen.mjs writes)
 import fs from 'node:fs';
-import { fights } from './results.mjs';
+import { fights, tries, verdict } from './results.mjs';
 
 const folders = process.argv.slice(2);
 if (!folders.length) folders.push('medium-killers', 'air', 'missiles');
@@ -20,14 +20,14 @@ for (const folder of folders) {
     all.push(...rows);
     const [, a, b] = text.match(/^# (.*?) against (.*?)(?:,|s\r?\n)/);
     if (/^\[try /m.test(text)) {
-      const most = count(text, 'north');
+      const asked = tries(text);
+      const enemies = asked.some(t => t.enemy);
       ladders += `### [${text.match(/^# (.*)/)[1]}](${f})\n\n${text.split(/\r?\n/)[2].split(' All level 1')[0]} ${count(text, 'south')} ${a}${count(text, 'south') > 1 ? 's' : ''} in each fight.\n\n`
-        + '| Techs | Beat | Not beaten | Reactor HP lost to those |\n|---|---|---|---|\n';
-      for (const [, t] of text.matchAll(/^\[try techs="(.*?)"/gm)) {
-        const mine = rows.filter(r => r.techs === t.split(', ').filter(Boolean).join(' + '));
-        const beat = Math.max(0, ...mine.filter(r => r.winner === 'south').map(r => Number(r.packs)));
-        const lost = mine.filter(r => r.winner !== 'south').sort((x, y) => x.packs - y.packs)[0];
-        ladders += `| ${t || 'none'} | ${mine.length ? beat || 'none' : 'not fought yet'} | ${lost ? lost.packs + (lost.winner === 'draw' ? ' (draw)' : '') : beat === most ? `- (${most} is the most tried)` : ''} | ${lost?.south_hp_lost ?? ''} |\n`;
+        + `| Techs |${enemies ? ' Enemy techs |' : ''} Beat | Not beaten | Reactor HP lost to those |\n|---|${enemies ? '---|' : ''}---|---|---|\n`;
+      for (const t of asked) {
+        const { fights: mine, beat, lost } = verdict(t, rows);
+        const row = mine.find(r => r.winner !== 'south' && Number(r.packs) === lost);
+        ladders += `| ${t.techs.replaceAll(' + ', ', ') || 'none'} |${enemies ? ` ${t.enemy.replaceAll(' + ', ', ') || 'none'} |` : ''} ${mine.length ? beat || 'none' : 'not fought yet'} | ${row ? lost + (row.winner === 'draw' ? ' (draw)' : '') : beat === t.most ? `- (${beat} is the most tried)` : ''} | ${row?.south_hp_lost ?? ''} |\n`;
       }
       ladders += '\n';
       continue;

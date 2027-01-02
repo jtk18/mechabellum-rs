@@ -36,3 +36,23 @@ export function fights(file) {
     return parseCsv(fs.readFileSync(csv, 'utf8')).map(r => ({ day: d.slice(0, 8), ...r, off: r.set_up_as_asked !== 'true' }));
   }).filter(r => r.winner !== 'unknown' && (!r.off || ('distance_squares' in r && slight(r.differences))));
 }
+
+// A file's [try ...] lines: techs as the results name them, and how its numbers of packs go.
+export function tries(text) {
+  const listed = text.split('half=north')[1].match(/^\[unit=/gm).length;
+  return [...text.matchAll(/^\[try (.*)\]/gm)].map(([, t]) => {
+    const names = k => (t.match(new RegExp(`(?:^| )${k}="(.*?)"`))?.[1] ?? '').split(',').map(x => x.trim()).filter(Boolean).join(' + ');
+    const number = k => Number(t.match(new RegExp(` ${k}=(\\d+)`))?.[1] ?? 0);
+    return { techs: names('techs'), enemy: names('enemy'), step: number('step'), most: listed - number('keep') };
+  });
+}
+
+// What the fights say about one try: the most packs beaten, the fewest not beaten, and whether
+// that settles it. With a step, a try that lost its first fight goes down until it wins.
+export function verdict(t, rows) {
+  const mine = rows.filter(r => r.techs === t.techs && (r.enemy_techs ?? '') === t.enemy);
+  const packs = won => mine.filter(r => (r.winner === 'south') === won).map(r => Number(r.packs));
+  const beat = Math.max(0, ...packs(true)), lost = Math.min(Infinity, ...packs(false));
+  const done = beat === t.most || (lost < Infinity && (!t.step || lost === 1 || beat > 0));
+  return { fights: mine, beat, lost, done };
+}

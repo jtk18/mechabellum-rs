@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fights } from './results.mjs';
+import { fights, tries, verdict } from './results.mjs';
 
 const args = process.argv.slice(2);
 const untilAt = args.indexOf('--until');
@@ -64,30 +64,35 @@ async function waitFor(what, ready) {
 // Whether the file's results answer it: each distance fought as asked, or each set of techs
 // fought until it lost or beat the most listed.
 const complete = file => progress(file).complete;
-// For a file of [try ...] lines, `skip` is how many of the first ones are answered; for a sweep,
-// `missing` is the distances that aren't.
+// For a file of [try ...] lines, `open` is the ones still to answer and how many packs each faces
+// next; for a sweep, `missing` is the distances that aren't.
 function progress(file) {
   const text = fs.readFileSync(file, 'utf8');
   const rows = fights(file);
-  const tries = [...text.matchAll(/^\[try techs="(.*?)"/gm)].map(m => m[1].split(',').map(t => t.trim()).filter(Boolean).join(' + '));
-  if (tries.length) {
-    const most = text.split('half=north')[1].match(/^\[unit=/gm).length;
-    const open = tries.findIndex(t => !rows.some(r => r.techs === t && (r.winner !== 'south' || Number(r.packs) === most)));
-    return { complete: open < 0, skip: Math.max(0, open) };
+  const asked = tries(text);
+  if (asked.length) {
+    const open = asked.flatMap((t, i) => {
+      const { beat, lost, done } = verdict(t, rows);
+      if (done) return [];
+      const next = beat ? Math.min(t.most, beat + (t.step || Math.max(2, beat >> 1))) : lost < Infinity ? Math.max(1, lost - t.step) : 0;
+      return [next ? `${i}:${next}` : String(i)];
+    });
+    return { complete: !open.length, open };
   }
   const [from, to, step] = ['from', 'to', 'step'].map(k => Number(text.match(new RegExp(` ${k}=([\\d.]+)`))[1]));
   const missing = [];
   for (let d = from; d <= to; d += step) if (!rows.some(r => Number(r.distance_squares) === d)) missing.push(d);
-  return { complete: !missing.length, skip: 0, missing };
+  return { complete: !missing.length, missing };
 }
 
 function fight(file) {
   const kind = /^\[try /m.test(fs.readFileSync(file, 'utf8')) ? 'techs' : 'sweep';
   const out = `${STATE}/${path.basename(path.dirname(file))}-${path.basename(file, '.md')}.txt`;
-  const fd = fs.openSync(out, 'w');
-  const { skip, missing } = progress(file);
+  const fd = fs.openSync(out, 'a');
+  const start = fs.fstatSync(fd).size; // earlier tries' output stays
+  const { open, missing } = progress(file);
   const args = [kind, file];
-  if (skip) args.push('--skip', String(skip));
+  if (open) args.push('--only', open.join(','));
   // Distances fought already aren't fought again: ask only from the first missing to the last.
   if (kind === 'sweep' && missing?.length) {
     const part = `${STATE}/part.md`;
@@ -101,7 +106,7 @@ function fight(file) {
   return new Promise(done => child.on('close', () => {
     clearTimeout(timer);
     fs.closeSync(fd);
-    done(fs.readFileSync(out, 'utf8'));
+    done(fs.readFileSync(out).subarray(start).toString());
   }));
 }
 

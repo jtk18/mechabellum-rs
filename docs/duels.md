@@ -92,18 +92,23 @@ holds a board with every pack that may be needed, and one line per set, with how
 ```text
 [try techs="Armor Enhancement, Shockwave" packs=9]
 [try techs="" packs=4]
+[try techs="Anti-Air Missile" packs=2 step=1 enemy="Energy Shield" keep=2]
 ```
 
 A unit equips at most 4 techs. After a win the set faces more packs (half as many again, at least 2
-more, or `step=` more if the line gives it), until it loses or has beaten every pack listed. A fight set up wrong is fought again, up to 3
+more, or `step=` more if the line gives it), until it loses or has beaten every pack listed. With
+`step=`, a set that loses its first fight faces fewer instead, until it wins. `enemy=` puts techs on
+the north's packs. `keep=` has the first so many of the north's units stand in every fight without
+counting as packs, like Crawlers in front of aircraft. A fight set up wrong is fought again, up to 3
 times; a pack standing up to 2 squares off its spot is accepted, and listed in the results.
 
 `grounds` turns the techs on in Testing Grounds Tools, so they needn't be in the account's own
-loadout, but the account must have unlocked them. It knows the panel's layout for 12 units:
-Crawler, Fang, Hound, Arclight, Mustang, Sledgehammer, Stormcaller, Fire Badger, Tarantula, Wraith,
-Typhoon and Vulcan.
+loadout, but the account must have unlocked them. It knows the panel's
+layout for every unit but Death Knell, which doesn't appear in 1v1.
 
-A run that stopped goes on with `--skip N`, leaving out the first N `[try ...]` lines.
+The sets take turns: all those that face the number of packs standing fight before more are placed,
+which is the slow part. A run that stopped goes on with `--only`, which names the `[try ...]` lines
+left, counted from 0, each with the packs to start from if that isn't the line's own: `--only 0,2:5`.
 
 `results.csv` has a line per fight: `techs`, `packs`, `round`, `game_version`, `winner`,
 `south_hp_lost`, `north_hp_lost`, `set_up_as_asked`, `differences` and `replay`. In a lost fight each
